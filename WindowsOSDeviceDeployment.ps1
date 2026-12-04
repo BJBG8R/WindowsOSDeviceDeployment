@@ -1,964 +1,653 @@
+#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
     NUO Device Deployment Script
 
 .DESCRIPTION
-    Configures a Windows device by clearing taskbar pins, collecting user
-    information, configuring the preferred browser, adding NUO bookmarks,
-    installing Microsoft 365 Copilot, installing NaviGator Chat as a web app,
-    pinning applications, configuring Remote Desktop or laptop RDP access,
-    and optionally configuring biometric sign-in.
+    Configures a Windows device: clears taskbar pins, collects user info,
+    configures the preferred browser, adds NUO bookmarks (Chrome/Edge),
+    installs Microsoft 365 Copilot, installs NaviGator Chat as a web app,
+    pins applications, configures Remote Desktop / laptop RDP access, and
+    optionally opens biometric sign-in settings.
 
 .NOTES
-    Run this script as Administrator.
+    Run as Administrator, signed in as the END USER (elevated with their own
+    token). Per-user paths (LOCALAPPDATA, taskbar, browser profiles) resolve
+    to the account running the script.
 #>
 
-$ErrorActionPreference = "Stop"
-
-# ---------------------------------------------------------------------------
-# ERROR HANDLING
-# ---------------------------------------------------------------------------
+$ErrorActionPreference = 'Stop'
 
 trap {
-    Write-Host ""
-    Write-Host "SCRIPT FAILED" -ForegroundColor Red
+    Write-Host "`nSCRIPT FAILED" -ForegroundColor Red
     Write-Host $_.Exception.Message -ForegroundColor Red
-    Write-Host ""
-    Read-Host "Press Enter to close this window" | Out-Null
+    Write-Host $_.ScriptStackTrace -ForegroundColor DarkGray
+    Read-Host 'Press Enter to close this window' | Out-Null
     exit 1
+}
+
+# ---------------------------------------------------------------------------
+# CONFIGURATION (edit data here, not logic below)
+# ---------------------------------------------------------------------------
+
+$Config = @{
+    CopilotUrl   = 'https://go.microsoft.com/fwlink/?linkid=2325486'
+    NaviGatorUrl = 'https://chat.ai.it.ufl.edu/'
+    DomainPrefix = 'UFAD'
+    DnsSuffix    = 'ad.ufl.edu'
+}
+
+$NuoBookmarks = @(
+    @{ Name = 'WCB IT Help';        Url = 'https://wcb.it.ufl.edu' }
+    @{ Name = 'GatorMail';          Url = 'https://mail.ufl.edu' }
+    @{ Name = 'Protect My Email';   Url = 'https://protectmyemail.ufl.edu' }
+    @{ Name = 'UFIT Alerts';        Url = 'https://alerts.it.ufl.edu' }
+    @{ Name = 'UFIT AI Services';   Url = 'https://ai.it.ufl.edu' }
+    @{ Name = 'Fast Path Solutions';Url = 'https://fastpath.ufl.edu' }
+    @{ Name = 'UF Data Guide';      Url = 'https://dataguide.research.ufl.edu' }
+    @{ Name = 'Mobile GatorOne';    Url = 'https://m.gatorone.ufl.edu' }
+)
+
+$pf   = $env:ProgramFiles
+$pf86 = ${env:ProgramFiles(x86)}
+$lad  = $env:LOCALAPPDATA
+
+$Browsers = @{
+    '1' = @{
+        Name = 'Google Chrome'; Exe = 'chrome.exe'; Process = 'chrome'
+        RegisteredApp = 'Google.Chrome'
+        Paths = @("$pf\Google\Chrome\Application\chrome.exe",
+                  "$pf86\Google\Chrome\Application\chrome.exe",
+                  "$lad\Google\Chrome\Application\chrome.exe")
+        UserData = "$lad\Google\Chrome\User Data"
+        BarName = 'Bookmarks bar'
+    }
+    '2' = @{
+        Name = 'Mozilla Firefox'; Exe = 'firefox.exe'; Process = 'firefox'
+        RegisteredApp = 'Mozilla.Firefox'
+        Paths = @("$pf\Mozilla Firefox\firefox.exe",
+                  "$pf86\Mozilla Firefox\firefox.exe")
+        UserData = $null
+    }
+    '3' = @{
+        Name = 'Microsoft Edge'; Exe = 'msedge.exe'; Process = 'msedge'
+        RegisteredApp = 'Microsoft.MicrosoftEdge_8wekyb3d8bbwe!MicrosoftEdge'
+        Paths = @("$pf\Microsoft\Edge\Application\msedge.exe",
+                  "$pf86\Microsoft\Edge\Application\msedge.exe",
+                  "$lad\Microsoft\Edge\Application\msedge.exe")
+        UserData = "$lad\Microsoft\Edge\User Data"
+        BarName = 'Favorites bar'
+    }
 }
 
 # ---------------------------------------------------------------------------
 # HELPER FUNCTIONS
 # ---------------------------------------------------------------------------
 
-function Pause-Script {
-    param(
-        [string]$Message = "Press Enter to continue..."
-    )
+function Write-Step {
+    param([int]$Number, [string]$Title)
+    Write-Host ''
+    Write-Host ('-' * 44) -ForegroundColor Cyan
+    Write-Host " Step ${Number}: $Title" -ForegroundColor Cyan
+    Write-Host ('-' * 44) -ForegroundColor Cyan
+}
 
-    Write-Host ""
+function Write-Status {
+    param([string]$Message, [ValidateSet('Info', 'Ok', 'Action', 'Skip')][string]$Type = 'Info')
+    $color = @{ Info = 'Yellow'; Ok = 'Green'; Action = 'Magenta'; Skip = 'Yellow' }[$Type]
+    $prefix = if ($Type -eq 'Ok') { '  [+] ' } else { '  ' }
+    Write-Host "$prefix$Message" -ForegroundColor $color
+}
+
+function Pause-Script {
+    param([string]$Message = 'Press Enter to continue...')
+    Write-Host ''
     Read-Host $Message | Out-Null
 }
 
-function Get-ApplicationPath {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string[]]$Paths
-    )
-
-    foreach ($path in $Paths) {
-        if ($path -and (Test-Path $path)) {
-            return $path
-        }
-    }
-
-    return $null
+function Read-Choice {
+    param([string]$Prompt, [string[]]$Valid)
+    do { $answer = (Read-Host $Prompt).Trim() } while ($answer -notin $Valid)
+    $answer
 }
 
-function Get-PreferredBrowserPath {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$BrowserChoice
-    )
+function Read-YesNo {
+    param([string]$Prompt)
+    do { $answer = (Read-Host "$Prompt (Y/N)").Trim() } while ($answer -notmatch '^(y|yes|n|no)$')
+    $answer -match '^y'
+}
 
-    switch ($BrowserChoice) {
-        "1" {
-            $command = Get-Command "chrome.exe" -ErrorAction SilentlyContinue
-
-            if ($command) {
-                return $command.Source
-            }
-
-            return Get-ApplicationPath -Paths @(
-                "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-                "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
-                "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
-            )
-        }
-
-        "2" {
-            $command = Get-Command "firefox.exe" -ErrorAction SilentlyContinue
-
-            if ($command) {
-                return $command.Source
-            }
-
-            return Get-ApplicationPath -Paths @(
-                "$env:ProgramFiles\Mozilla Firefox\firefox.exe",
-                "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe"
-            )
-        }
-
-        "3" {
-            $command = Get-Command "msedge.exe" -ErrorAction SilentlyContinue
-
-            if ($command) {
-                return $command.Source
-            }
-
-            return Get-ApplicationPath -Paths @(
-                "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
-                "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
-                "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"
-            )
-        }
+function Invoke-OptionalStep {
+    <# Runs a non-critical step; a failure is reported but does not end the deployment. #>
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Action)
+    try { . $Action }
+    catch {
+        Write-Warning "$Name failed: $($_.Exception.Message)"
+        Write-Status 'Continuing with the remaining steps. Complete this one manually.' Action
     }
+}
 
-    return $null
+function Get-ChromiumProfileDir {
+    <# The last-used profile from 'Local State', falling back to Default. #>
+    param([hashtable]$Browser)
+    $localState = Join-Path $Browser.UserData 'Local State'
+    if (Test-Path $localState) {
+        try {
+            $lastUsed = (Get-Content $localState -Raw | ConvertFrom-Json).profile.last_used
+            if ($lastUsed) {
+                $dir = Join-Path $Browser.UserData $lastUsed
+                if (Test-Path $dir) { return $dir }
+            }
+        }
+        catch { }
+    }
+    Join-Path $Browser.UserData 'Default'
+}
+
+function Get-BrowserPath {
+    param([hashtable]$Browser)
+    $cmd = Get-Command $Browser.Exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $Browser.Paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+
+# Start-menu entries are enumerated once and cached; the cache is refreshed
+# on a miss because freshly installed apps may not have appeared yet.
+$script:StartItems = $null
+
+function Get-StartMenuItems {
+    param([switch]$Refresh)
+    if ($Refresh -or -not $script:StartItems) {
+        $folder = (New-Object -ComObject Shell.Application).NameSpace(
+            'shell:::{4234d49b-0245-4df3-b780-3893943456e1}')
+        if (-not $folder) { throw 'Could not access the Start menu applications folder.' }
+        $script:StartItems = @($folder.Items())
+    }
+    $script:StartItems
 }
 
 function Pin-AppToTaskbar {
     param(
-        [Parameter(Mandatory = $true)]
-        [string]$AppName
+        # One or more candidate names, in order of preference. An exact name
+        # match always wins over a partial one, so 'Outlook' does not pin
+        # 'Outlook (new)' by accident.
+        [Parameter(Mandatory)][string[]]$AppName,
+        [int]$Retries = 3
     )
 
+    $label = $AppName[0]
     try {
-        $shell = New-Object -ComObject Shell.Application
-
-        $programs = $shell.NameSpace(
-            "shell:::{4234d49b-0245-4df3-b780-3893943456e1}"
-        )
-
-        if ($null -eq $programs) {
-            Write-Warning "Could not access the Start menu applications folder."
-            return
-        }
-
-        foreach ($item in @($programs.Items())) {
-            $itemsToCheck = @($item)
-
-            try {
-                $folder = $item.GetFolder
-
-                if ($null -ne $folder) {
-                    $itemsToCheck += @($folder.Items())
+        for ($attempt = 1; $attempt -le $Retries; $attempt++) {
+            $items = Get-StartMenuItems -Refresh:($attempt -gt 1)
+            $match = $null
+            foreach ($n in $AppName) {
+                $match = $items | Where-Object { $_.Name -eq $n } | Select-Object -First 1
+                if ($match) { break }
+            }
+            if (-not $match) {
+                foreach ($n in $AppName) {
+                    $match = $items | Where-Object { $_.Name -like "*$n*" } | Select-Object -First 1
+                    if ($match) { break }
                 }
             }
-            catch {
-                # Some Start menu entries do not expose folders.
-            }
 
-            foreach ($candidate in $itemsToCheck) {
-                if ($candidate.Name -like "*$AppName*") {
-                    foreach ($verb in @($candidate.Verbs())) {
-                        if ($verb.Name -match "Pin to tas&kbar|Pin to Taskbar") {
-                            $verb.DoIt()
-
-                            Write-Host `
-                                "  [+] Pinned '$AppName' to the taskbar." `
-                                -ForegroundColor Green
-
-                            return
-                        }
-                    }
+            if ($match) {
+                $verb = $match.Verbs() | Where-Object { $_.Name -match 'Pin to tas&?kbar' } |
+                    Select-Object -First 1
+                if ($verb) {
+                    $verb.DoIt()
+                    Write-Status "Pinned '$($match.Name)' to the taskbar." Ok
+                    return
                 }
+                Write-Warning "'$($match.Name)' was found but offers no 'Pin to taskbar' action. Pin it manually."
+                return
             }
+            if ($attempt -lt $Retries) { Start-Sleep -Seconds 3 }
         }
-
-        Write-Warning `
-            "Could not find '$AppName' in the Start menu. Pin it manually if necessary."
+        Write-Warning "Could not find '$label' in the Start menu. Pin it manually if necessary."
     }
     catch {
-        Write-Warning `
-            "Could not pin '$AppName': $($_.Exception.Message)"
+        Write-Warning "Could not pin '${label}': $($_.Exception.Message)"
+    }
+}
+
+function ConvertTo-ChromiumTime {
+    # Microseconds since 1601-01-01 UTC, as a string.
+    [string]([DateTime]::UtcNow.ToFileTimeUtc() / 10)
+}
+
+function Get-ChromiumMaxBookmarkId {
+    param($Node)
+    $max = 0L
+    if ($Node.id) { $max = [int64]$Node.id }
+    foreach ($child in @($Node.children)) {
+        if ($child) { $max = [Math]::Max($max, (Get-ChromiumMaxBookmarkId $child)) }
+    }
+    $max
+}
+
+function Write-JsonNoBom {
+    param([string]$Path, $Object)
+    $json = $Object | ConvertTo-Json -Depth 50 -Compress
+    [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding $false))
+}
+
+function Add-NuoBookmarksToChromium {
+    <# Works for Chrome and Edge (same profile format). #>
+    param(
+        [Parameter(Mandatory)][hashtable]$Browser,
+        [Parameter(Mandatory)][array]$Bookmarks
+    )
+
+    $profileDir      = Get-ChromiumProfileDir $Browser
+    $bookmarksFile   = Join-Path $profileDir 'Bookmarks'
+    $preferencesFile = Join-Path $profileDir 'Preferences'
+
+    if (-not (Test-Path $bookmarksFile)) {
+        Write-Warning "$($Browser.Name) has no Bookmarks file yet. Launch it once and sign in, then re-run this step."
+        return
+    }
+
+    # The browser rewrites these files on exit, so it must be closed first.
+    if (Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue) {
+        Write-Status "$($Browser.Name) must close to add the NUO folder." Action
+        Pause-Script "Press Enter to close $($Browser.Name) and continue..."
+        Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue | Stop-Process -Force
+        Wait-Process -Name $Browser.Process -Timeout 15 -ErrorAction SilentlyContinue
+    }
+
+    $json = Get-Content $bookmarksFile -Raw | ConvertFrom-Json
+    $bar  = $json.roots.bookmark_bar
+    $now  = ConvertTo-ChromiumTime
+    $nextId = 1 + [Math]::Max(
+        (Get-ChromiumMaxBookmarkId $json.roots.bookmark_bar),
+        [Math]::Max((Get-ChromiumMaxBookmarkId $json.roots.other),
+                    (Get-ChromiumMaxBookmarkId $json.roots.synced)))
+
+    $folder = @($bar.children) | Where-Object { $_.type -eq 'folder' -and $_.name -eq 'NUO' } |
+        Select-Object -First 1
+
+    if (-not $folder) {
+        $folder = [PSCustomObject]@{
+            children = @(); date_added = $now; date_modified = $now
+            guid = [guid]::NewGuid().ToString(); id = [string]$nextId++
+            name = 'NUO'; type = 'folder'
+        }
+        $bar.children = @($bar.children) + $folder
+    }
+
+    # Browsers store 'https://host' as 'https://host/', so compare without the
+    # trailing slash; otherwise every re-run would add duplicates.
+    $existingUrls = @($folder.children) | ForEach-Object { "$($_.url)".TrimEnd('/') }
+    $added = 0
+    foreach ($b in $Bookmarks) {
+        if ($b.Url.TrimEnd('/') -in $existingUrls) { continue }
+        $folder.children = @($folder.children) + [PSCustomObject]@{
+            date_added = $now; guid = [guid]::NewGuid().ToString()
+            id = [string]$nextId++; name = $b.Name; type = 'url'; url = $b.Url
+        }
+        $added++
+    }
+
+    # The checksum is regenerated by the browser on next launch.
+    $json.PSObject.Properties.Remove('checksum')
+    Copy-Item -Path $bookmarksFile -Destination "$bookmarksFile.nuo-backup" -Force
+    Write-JsonNoBom -Path $bookmarksFile -Object $json
+    Write-Status "$added NUO bookmark(s) added to $($Browser.Name)." Ok
+
+    # Show the bookmarks bar on all tabs.
+    if (Test-Path $preferencesFile) {
+        $prefs = Get-Content $preferencesFile -Raw | ConvertFrom-Json
+        if (-not $prefs.bookmark_bar) {
+            $prefs | Add-Member -NotePropertyName bookmark_bar -NotePropertyValue ([PSCustomObject]@{}) -Force
+        }
+        $prefs.bookmark_bar | Add-Member -NotePropertyName show_on_all_tabs -NotePropertyValue $true -Force
+        Write-JsonNoBom -Path $preferencesFile -Object $prefs
+        Write-Status "$($Browser.Name) bookmarks bar enabled." Ok
     }
 }
 
 function Set-DefaultBrowser {
-    param(
-        [Parameter(Mandatory = $true)]
-        [ValidateSet("1", "2", "3")]
-        [string]$BrowserChoice
-    )
+    param([hashtable]$Browser)
+    Write-Host "`nOpening Default Apps for $($Browser.Name)..." -ForegroundColor Magenta
+    Start-Process "ms-settings:defaultapps?registeredAppUser=$($Browser.RegisteredApp)"
+    Write-Host "`nACTION REQUIRED: Click 'Set default' for $($Browser.Name)." -ForegroundColor Yellow
+    Pause-Script "Press Enter after clicking 'Set default' for $($Browser.Name)..."
+}
 
-    switch ($BrowserChoice) {
-        "1" {
-            $browserName = "Google Chrome"
-            $registeredApp = "Google.Chrome"
-        }
+function Start-CopilotDownload {
+    <# Starts the installer download in the background so it runs while the
+       tech works through the interactive steps. #>
+    $dir  = Join-Path $env:TEMP 'M365CopilotInstall'
+    $file = Join-Path $dir 'M365CopilotDesktopInstaller.exe'
+    New-Item -Path $dir -ItemType Directory -Force | Out-Null
 
-        "2" {
-            $browserName = "Mozilla Firefox"
-            $registeredApp = "Mozilla.Firefox"
-        }
-
-        "3" {
-            $browserName = "Microsoft Edge"
-            $registeredApp = "Microsoft.MicrosoftEdge_8wekyb3d8bbwe!MicrosoftEdge"
-        }
+    $job = Start-Job -ArgumentList $Config.CopilotUrl, $file -ScriptBlock {
+        param($Url, $OutFile)
+        $ProgressPreference = 'SilentlyContinue'   # progress bar slows Invoke-WebRequest dramatically
+        Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -ErrorAction Stop
     }
-
-    $settingsUri = "ms-settings:defaultapps?registeredAppUser=$registeredApp"
-
-    Write-Host ""
-    Write-Host "Opening Default Apps for $browserName..." `
-        -ForegroundColor Magenta
-
-    Start-Process -FilePath $settingsUri
-
-    Write-Host ""
-    Write-Host "ACTION REQUIRED: Click 'Set default' for $browserName." `
-        -ForegroundColor Yellow
-
-    Pause-Script `
-        "Press Enter after clicking 'Set default' for $browserName..."
+    [PSCustomObject]@{ Job = $job; File = $file; Dir = $dir }
 }
 
 function Install-Microsoft365Copilot {
-    $downloadUrl =
-        "https://go.microsoft.com/fwlink/?linkid=2325486"
+    param([Parameter(Mandatory)]$Download)
+    $file = $Download.File
 
-    $installDirectory =
-        Join-Path $env:TEMP "M365CopilotInstall"
+    try {
+        if ($Download.Job.State -eq 'Running') { Write-Status 'Waiting for the Microsoft 365 Copilot download to finish...' }
+        Wait-Job -Job $Download.Job | Out-Null
+        Receive-Job -Job $Download.Job -ErrorAction Stop | Out-Null
+        if ($Download.Job.State -ne 'Completed' -or -not (Test-Path $file)) {
+            throw 'The Microsoft 365 Copilot download did not complete.'
+        }
 
-    $installerPath =
-        Join-Path $installDirectory "M365CopilotDesktopInstaller.exe"
-
-    Write-Host `
-        "  Preparing the Microsoft 365 Copilot installer..." `
-        -ForegroundColor Yellow
-
-    New-Item `
-        -Path $installDirectory `
-        -ItemType Directory `
-        -Force `
-        | Out-Null
-
-    if (Test-Path $installerPath) {
-        Remove-Item `
-            -Path $installerPath `
-            -Force `
-            -ErrorAction SilentlyContinue
+        Write-Status 'Running the Microsoft 365 Copilot installer...'
+        $p = Start-Process -FilePath $file -ArgumentList '--quiet', '--start', '-p' -Wait -PassThru
+        if ($p.ExitCode -ne 0) {
+            throw "Microsoft 365 Copilot installation failed with exit code $($p.ExitCode)."
+        }
+        Write-Status 'Microsoft 365 Copilot installation completed.' Ok
     }
-
-    Write-Host `
-        "  Downloading Microsoft 365 Copilot..." `
-        -ForegroundColor Yellow
-
-    Invoke-WebRequest `
-        -Uri $downloadUrl `
-        -OutFile $installerPath `
-        -UseBasicParsing
-
-    if (-not (Test-Path $installerPath)) {
-        throw "The Microsoft 365 Copilot installer was not downloaded."
+    finally {
+        Remove-Job -Job $Download.Job -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path $Download.Dir -Recurse -Force -ErrorAction SilentlyContinue
     }
-
-    Write-Host `
-        "  Running the Microsoft 365 Copilot installer..." `
-        -ForegroundColor Yellow
-
-    $process = Start-Process `
-        -FilePath $installerPath `
-        -ArgumentList @(
-            "--quiet",
-            "--start",
-            "-p"
-        ) `
-        -Wait `
-        -PassThru
-
-    if ($process.ExitCode -ne 0) {
-        throw `
-            "Microsoft 365 Copilot installation failed with exit code $($process.ExitCode)."
-    }
-
-    Write-Host `
-        "  [+] Microsoft 365 Copilot installation completed." `
-        -ForegroundColor Green
 }
 
 function Install-NaviGatorChatWebApp {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$BrowserChoice,
+    param([hashtable]$Browser, [string]$BrowserChoice)
 
-        [Parameter(Mandatory = $true)]
-        [string]$BrowserName
-    )
+    $path = Get-BrowserPath $Browser
+    if (-not $path) { throw "$($Browser.Name) could not be found on this computer." }
 
-    $naviGatorUrl = "https://chat.ai.it.ufl.edu/"
-    $browserPath = Get-PreferredBrowserPath -BrowserChoice $BrowserChoice
-
-    if (-not $browserPath) {
-        throw `
-            "The user's preferred browser could not be found on this computer."
-    }
-
-    Write-Host `
-        "  Installing NaviGator Chat as a web app in $BrowserName..." `
-        -ForegroundColor Yellow
+    $url = $Config.NaviGatorUrl
+    Write-Status "Installing NaviGator Chat as a web app in $($Browser.Name)..."
 
     switch ($BrowserChoice) {
-        "1" {
-            # Chrome supports opening a website in app mode.
-            # Depending on Chrome policy, the user may need to confirm
-            # installation from the browser menu.
-            Start-Process `
-                -FilePath $browserPath `
-                -ArgumentList "--app=$naviGatorUrl"
-
-            Write-Host `
-                "  [+] NaviGator Chat opened in Chrome app mode." `
-                -ForegroundColor Green
+        '1' {
+            # --app only opens a window; it does not create the Start-menu
+            # entry that pinning needs, so the install itself is manual.
+            Start-Process -FilePath $path -ArgumentList $url
+            Write-Status "In Chrome, open the menu > Cast, save, and share > Install page as app." Action
+            Pause-Script 'Press Enter after NaviGator Chat is installed...'
         }
-
-        "2" {
-            # Firefox does not support a dependable silent command-line
-            # web-app installation method.
-            Start-Process `
-                -FilePath $browserPath `
-                -ArgumentList $naviGatorUrl
-
-            Write-Warning `
-                "Firefox does not support reliable command-line web-app installation."
-
-            Write-Host `
-                "  Install the site as an app manually from the Firefox menu if needed." `
-                -ForegroundColor Magenta
+        '2' {
+            Start-Process -FilePath $path -ArgumentList $url
+            Write-Warning 'Firefox does not support command-line web-app installation.'
+            Write-Status 'Install the site as an app manually from the Firefox menu if needed.' Action
         }
-
-        "3" {
-            # Edge supports direct installation of a website as an app.
-            Start-Process `
-                -FilePath $browserPath `
-                -ArgumentList "--install-app=$naviGatorUrl" `
-                -Wait
-
-            Write-Host `
-                "  [+] NaviGator Chat was installed as an Edge web app." `
-                -ForegroundColor Green
+        '3' {
+            # No -Wait: in Windows PowerShell it waits for every child process,
+            # so the script would hang until Edge was closed.
+            Start-Process -FilePath $path -ArgumentList "--install-app=$url"
+            Write-Status 'Confirm the install prompt in Edge if one appears.' Action
+            Pause-Script 'Press Enter after NaviGator Chat is installed...'
         }
     }
 
-    Start-Sleep -Seconds 8
-
-    Pin-AppToTaskbar -AppName "NaviGator Chat"
+    Pin-AppToTaskbar -AppName 'NaviGator Chat'
 }
 
 function Add-RemoteDesktopUser {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Username
-    )
-
-    $domainUser = "UFAD\$Username"
-
+    param([Parameter(Mandatory)][string]$Username)
+    $member = "$($Config.DomainPrefix)\$Username"
     try {
-        Add-LocalGroupMember `
-            -Group "Remote Desktop Users" `
-            -Member $domainUser `
-            -ErrorAction Stop
-
-        Write-Host `
-            "  [+] Added $domainUser to Remote Desktop Users." `
-            -ForegroundColor Green
+        # Well-known SID of 'Remote Desktop Users': works on any OS language.
+        Add-LocalGroupMember -SID 'S-1-5-32-555' -Member $member -ErrorAction Stop
+        Write-Status "Added $member to Remote Desktop Users." Ok
+    }
+    catch [Microsoft.PowerShell.Commands.MemberExistsException] {
+        Write-Status "$member is already in Remote Desktop Users." Ok
     }
     catch {
-        Write-Warning `
-            "Could not add $domainUser to Remote Desktop Users: $($_.Exception.Message)"
+        Write-Warning "Could not add $member to Remote Desktop Users: $($_.Exception.Message)"
     }
 }
 
 # ---------------------------------------------------------------------------
-# STEP 1 – CLEAR THE TASKBAR
+# BANNER + STEP 1 – CLEAR THE TASKBAR
 # ---------------------------------------------------------------------------
 
-Write-Host "============================================" -ForegroundColor Cyan
-Write-Host "   NUO Device Deployment Script" -ForegroundColor Cyan
-Write-Host "============================================" -ForegroundColor Cyan
-Write-Host ""
+Write-Host ('=' * 44) -ForegroundColor Cyan
+Write-Host '   NUO Device Deployment Script' -ForegroundColor Cyan
+Write-Host ('=' * 44) -ForegroundColor Cyan
 
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 1: Clearing the Taskbar" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
+# Download now; it finishes in the background during the interactive steps.
+$copilotDownload = Start-CopilotDownload
 
-$taskbarDirectory =
-    Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Shell"
+Write-Step 1 'Clearing the Taskbar'
 
-$taskbarLayoutPath =
-    Join-Path $taskbarDirectory "LayoutModification.xml"
+$shellDir   = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Shell'
+$layoutPath = Join-Path $shellDir 'LayoutModification.xml'
+New-Item -Path $shellDir -ItemType Directory -Force | Out-Null
 
-New-Item `
-    -Path $taskbarDirectory `
-    -ItemType Directory `
-    -Force `
-    | Out-Null
+@'
+<?xml version="1.0" encoding="utf-8"?>
+<LayoutModificationTemplate
+    xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification"
+    xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout"
+    xmlns:start="http://schemas.microsoft.com/Start/2014/StartLayout"
+    xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout"
+    Version="1">
+  <CustomTaskbarLayoutCollection PinListPlacement="Replace">
+    <defaultlayout:TaskbarLayout>
+      <taskbar:TaskbarPinList>
+      </taskbar:TaskbarPinList>
+    </defaultlayout:TaskbarLayout>
+  </CustomTaskbarLayoutCollection>
+</LayoutModificationTemplate>
+'@ | Set-Content -Path $layoutPath -Encoding UTF8 -Force
+Write-Status 'Taskbar layout cleared.' Ok
 
-$emptyLayoutLines = @(
-    '<?xml version="1.0" encoding="utf-8"?>',
-    '<LayoutModificationTemplate',
-    '    xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification"',
-    '    xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout"',
-    '    xmlns:start="http://schemas.microsoft.com/Start/2014/StartLayout"',
-    '    xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout"',
-    '    Version="1">',
-    '  <CustomTaskbarLayoutCollection PinListPlacement="Replace">',
-    '    <defaultlayout:TaskbarLayout>',
-    '      <taskbar:TaskbarPinList>',
-    '      </taskbar:TaskbarPinList>',
-    '    </defaultlayout:TaskbarLayout>',
-    '  </CustomTaskbarLayoutCollection>',
-    '</LayoutModificationTemplate>'
-)
-
-$emptyLayoutLines |
-    Out-File `
-        -FilePath $taskbarLayoutPath `
-        -Encoding UTF8 `
-        -Force
-
-Write-Host `
-    "  [+] Taskbar layout cleared." `
-    -ForegroundColor Green
-
-Stop-Process `
-    -Name "explorer" `
-    -Force `
-    -ErrorAction SilentlyContinue
-
-Start-Sleep -Seconds 3
-Start-Process "explorer.exe"
-Start-Sleep -Seconds 3
-
-Write-Host `
-    "  [+] Explorer restarted." `
-    -ForegroundColor Green
+# Restarting explorer relaunches it automatically; start it only if it didn't.
+Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+$deadline = (Get-Date).AddSeconds(15)
+while (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 500
+}
+if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+Start-Sleep -Seconds 2
+Write-Status 'Explorer restarted.' Ok
 
 # ---------------------------------------------------------------------------
 # STEP 2 – USER INFORMATION
 # ---------------------------------------------------------------------------
 
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 2: User Information" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
+Write-Step 2 'User Information'
 
-# The user's Gatorlink username is the current Windows username.
 $userGatorlink = [Environment]::UserName
+do { $techGatorlink = (Read-Host "Enter the TECH's Gatorlink username").Trim() } while (-not $techGatorlink)
+$techAdmAccount = "adm-$techGatorlink"
 
-$techGatorlink =
-    Read-Host "Enter the TECH's Gatorlink username"
-
-$techAdmAccount =
-    "adm-$techGatorlink"
-
-Write-Host ""
-Write-Host "  User    : $userGatorlink" -ForegroundColor Yellow
-Write-Host "  Tech    : $techGatorlink" -ForegroundColor Yellow
-Write-Host "  Tech ADM: $techAdmAccount" -ForegroundColor Yellow
+Write-Host ''
+Write-Status "User    : $userGatorlink"
+Write-Status "Tech    : $techGatorlink"
+Write-Status "Tech ADM: $techAdmAccount"
 
 # ---------------------------------------------------------------------------
 # STEP 3 – PREFERRED BROWSER
 # ---------------------------------------------------------------------------
 
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 3: Browser Setup" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
+Write-Step 3 'Browser Setup'
 
-do {
-    $browserChoice =
-        Read-Host `
-            "What is the user's preferred browser? (1=Google Chrome, 2=Firefox, 3=Edge)"
-}
-while ($browserChoice -notin @("1", "2", "3"))
+$browserChoice = Read-Choice "What is the user's preferred browser? (1=Google Chrome, 2=Firefox, 3=Edge)" $Browsers.Keys
+$browser       = $Browsers[$browserChoice]
 
-$browserName = switch ($browserChoice) {
-    "1" { "Google Chrome" }
-    "2" { "Mozilla Firefox" }
-    "3" { "Microsoft Edge" }
+Set-DefaultBrowser -Browser $browser
+
+Write-Status "Pinning $($browser.Name) to the taskbar..."
+Pin-AppToTaskbar -AppName $browser.Name
+
+if ($browserChoice -in '1', '2') {
+    Write-Host "`nAsk the user to sign in to $($browser.Name) synchronization." -ForegroundColor Magenta
+    Pause-Script 'Press Enter after browser synchronization is configured...'
 }
 
-Set-DefaultBrowser -BrowserChoice $browserChoice
-
-Write-Host `
-    "  Pinning $browserName to the taskbar..." `
-    -ForegroundColor Yellow
-
-Pin-AppToTaskbar -AppName $browserName
-
-if ($browserChoice -in @("1", "2")) {
-    Write-Host ""
-    Write-Host `
-        "Ask the user to sign in to $browserName synchronization." `
-        -ForegroundColor Magenta
-
-    Pause-Script `
-        "Press Enter after browser synchronization is configured..."
-}
-
-Write-Host ""
-Write-Host `
-    "In $browserName, open a Zoom meeting link and allow ufl.zoom.us to open Zoom links." `
-    -ForegroundColor Magenta
-
-Pause-Script `
-    "Press Enter after the Zoom link preference is configured..."
+Write-Host "`nIn $($browser.Name), open a Zoom meeting link and allow ufl.zoom.us to open Zoom links." -ForegroundColor Magenta
+Pause-Script 'Press Enter after the Zoom link preference is configured...'
 
 # ---------------------------------------------------------------------------
 # STEP 4 – NUO BOOKMARKS
 # ---------------------------------------------------------------------------
 
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 4: NUO Bookmarks" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
+Write-Step 4 'NUO Bookmarks'
 
-$pinBookmarks =
-    Read-Host `
-        "Would you like to add NUO bookmarks to the browser? (Y/N)"
-
-if ($pinBookmarks -match "^[Yy]") {
-    $nuoBookmarks = @(
-        @{
-            Name = "WCB IT Help"
-            URL  = "https://wcb.it.ufl.edu"
-        }
-        @{
-            Name = "GatorMail"
-            URL  = "https://mail.ufl.edu"
-        }
-        @{
-            Name = "Protect My Email"
-            URL  = "https://protectmyemail.ufl.edu"
-        }
-        @{
-            Name = "UFIT Alerts"
-            URL  = "https://alerts.it.ufl.edu"
-        }
-        @{
-            Name = "UFIT AI Services"
-            URL  = "https://ai.it.ufl.edu"
-        }
-        @{
-            Name = "Fast Path Solutions"
-            URL  = "https://fastpath.ufl.edu"
-        }
-        @{
-            Name = "UF Data Guide"
-            URL  = "https://dataguide.research.ufl.edu"
-        }
-        @{
-            Name = "Mobile GatorOne"
-            URL  = "https://m.gatorone.ufl.edu"
-        }
-    )
-
-    if ($browserChoice -eq "1") {
-        $chromeBookmarksFile =
-            "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Bookmarks"
-
-        if (Test-Path $chromeBookmarksFile) {
-            $bookmarksJson =
-                Get-Content $chromeBookmarksFile -Raw |
-                ConvertFrom-Json
-
-            $existingFolder =
-                @($bookmarksJson.roots.bookmark_bar.children) |
-                Where-Object {
-                    $_.name -eq "NUO" -and $_.type -eq "folder"
-                } |
-                Select-Object -First 1
-
-            if ($existingFolder) {
-                $nuoFolder = $existingFolder
-            }
-            else {
-                $nuoFolder = [PSCustomObject]@{
-                    children      = @()
-                    date_added    = [string](
-                        [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-                    )
-                    date_modified = [string](
-                        [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-                    )
-                    guid          = [guid]::NewGuid().ToString()
-                    id            = [string](Get-Random -Minimum 100 -Maximum 999)
-                    name          = "NUO"
-                    type          = "folder"
-                }
-
-                $bookmarksJson.roots.bookmark_bar.children += $nuoFolder
-            }
-
-            foreach ($bookmark in $nuoBookmarks) {
-                $alreadyExists =
-                    @($nuoFolder.children) |
-                    Where-Object {
-                        $_.url -eq $bookmark.URL
-                    }
-
-                if (-not $alreadyExists) {
-                    $newBookmark = [PSCustomObject]@{
-                        date_added = [string](
-                            [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-                        )
-                        guid       = [guid]::NewGuid().ToString()
-                        id         = [string](Get-Random -Minimum 1000 -Maximum 9999)
-                        name       = $bookmark.Name
-                        type       = "url"
-                        url        = $bookmark.URL
-                    }
-
-                    $nuoFolder.children += $newBookmark
-                }
-            }
-
-            $bookmarksJson |
-                ConvertTo-Json -Depth 30 |
-                Set-Content `
-                    -Path $chromeBookmarksFile `
-                    -Encoding UTF8
-
-            Write-Host `
-                "  [+] NUO bookmarks added to Chrome." `
-                -ForegroundColor Green
-        }
-        else {
-            Write-Warning `
-                "Chrome's Bookmarks file was not found."
-        }
-
-        $chromePreferencesFile =
-            "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Preferences"
-
-        if (Test-Path $chromePreferencesFile) {
-            $preferences =
-                Get-Content $chromePreferencesFile -Raw |
-                ConvertFrom-Json
-
-            if ($null -eq $preferences.bookmark_bar) {
-                $preferences |
-                    Add-Member `
-                        -MemberType NoteProperty `
-                        -Name "bookmark_bar" `
-                        -Value ([PSCustomObject]@{
-                            show_on_all_tabs = $true
-                        }) `
-                        -Force
-            }
-            else {
-                $preferences.bookmark_bar.show_on_all_tabs = $true
-            }
-
-            $preferences |
-                ConvertTo-Json -Depth 30 |
-                Set-Content `
-                    -Path $chromePreferencesFile `
-                    -Encoding UTF8
-
-            Write-Host `
-                "  [+] Chrome bookmarks toolbar enabled." `
-                -ForegroundColor Green
+if (Read-YesNo 'Would you like to add NUO bookmarks to the browser?') {
+    if ($browser.UserData) {
+        Invoke-OptionalStep 'Adding NUO bookmarks' {
+            Add-NuoBookmarksToChromium -Browser $browser -Bookmarks $NuoBookmarks
         }
     }
-    elseif ($browserChoice -eq "2") {
-        Write-Host `
-            "Firefox bookmark automation is not enabled." `
-            -ForegroundColor Yellow
-
-        foreach ($bookmark in $nuoBookmarks) {
-            Write-Host `
-                "  $($bookmark.Name): $($bookmark.URL)" `
-                -ForegroundColor White
-        }
-
-        Pause-Script `
-            "Press Enter after adding the Firefox bookmarks manually..."
-    }
-    elseif ($browserChoice -eq "3") {
-        Write-Host `
-            "Edge bookmark automation is not enabled." `
-            -ForegroundColor Yellow
-
-        foreach ($bookmark in $nuoBookmarks) {
-            Write-Host `
-                "  $($bookmark.Name): $($bookmark.URL)" `
-                -ForegroundColor White
-        }
-
-        Pause-Script `
-            "Press Enter after adding the Edge bookmarks manually..."
+    else {
+        Write-Status "$($browser.Name) bookmark automation is not supported. Add these manually:" Skip
+        $NuoBookmarks | ForEach-Object { Write-Host "  $($_.Name): $($_.Url)" -ForegroundColor White }
+        Pause-Script "Press Enter after adding the $($browser.Name) bookmarks manually..."
     }
 }
 else {
-    Write-Host `
-        "  Skipping NUO bookmarks." `
-        -ForegroundColor Yellow
+    Write-Status 'Skipping NUO bookmarks.' Skip
 }
 
 # ---------------------------------------------------------------------------
 # STEP 5 – MICROSOFT 365 COPILOT
 # ---------------------------------------------------------------------------
 
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 5: Microsoft 365 Copilot" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-
-Install-Microsoft365Copilot
-
-Start-Sleep -Seconds 5
-
-Pin-AppToTaskbar `
-    -AppName "Microsoft 365 Copilot"
+Write-Step 5 'Microsoft 365 Copilot'
+Invoke-OptionalStep 'Microsoft 365 Copilot installation' {
+    Install-Microsoft365Copilot -Download $copilotDownload
+    Pin-AppToTaskbar -AppName 'Microsoft 365 Copilot'
+}
 
 # ---------------------------------------------------------------------------
 # STEP 6 – NAVIGATOR CHAT
 # ---------------------------------------------------------------------------
 
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 6: NaviGator Chat" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-
-Install-NaviGatorChatWebApp `
-    -BrowserChoice $browserChoice `
-    -BrowserName $browserName
-
-# ---------------------------------------------------------------------------
-# STEP 7 – OUTLOOK PREFERENCE
-# ---------------------------------------------------------------------------
-
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 7: Outlook Version" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-
-do {
-    $outlookChoice =
-        Read-Host `
-            "Does the user prefer Outlook (New) or Outlook (Classic)? (1=New, 2=Classic)"
-}
-while ($outlookChoice -notin @("1", "2"))
-
-$outlookAppName =
-    if ($outlookChoice -eq "1") {
-        "Outlook (New)"
-    }
-    else {
-        "Outlook"
-    }
-
-Pin-AppToTaskbar -AppName $outlookAppName
-
-# ---------------------------------------------------------------------------
-# STEP 8 – PIN ONENOTE AND TEAMS
-# ---------------------------------------------------------------------------
-
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 8: Pinning OneNote and Teams" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-
-foreach ($application in @("OneNote", "Microsoft Teams")) {
-    Pin-AppToTaskbar -AppName $application
+Write-Step 6 'NaviGator Chat'
+Invoke-OptionalStep 'NaviGator Chat installation' {
+    Install-NaviGatorChatWebApp -Browser $browser -BrowserChoice $browserChoice
 }
 
 # ---------------------------------------------------------------------------
-# STEP 9 – WEBEX
+# STEPS 7-10 – OFFICE / COLLABORATION APPS
 # ---------------------------------------------------------------------------
 
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 9: Webex" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
+Write-Step 7 'Outlook Version'
+$outlookChoice = Read-Choice 'Does the user prefer Outlook (New) or Outlook (Classic)? (1=New, 2=Classic)' '1', '2'
+if ($outlookChoice -eq '1') { Pin-AppToTaskbar -AppName 'Outlook (new)' }
+else                        { Pin-AppToTaskbar -AppName 'Outlook (classic)', 'Outlook' }
 
-$usesWebex =
-    Read-Host "Does the user use Webex? (Y/N)"
+Write-Step 8 'Pinning OneNote and Teams'
+'OneNote', 'Microsoft Teams' | ForEach-Object { Pin-AppToTaskbar -AppName $_ }
 
-if ($usesWebex -match "^[Yy]") {
-    Write-Host `
-        "Install Webex from Software Center." `
-        -ForegroundColor Magenta
-
-    Pause-Script `
-        "Press Enter after Webex has been installed..."
-
-    Pin-AppToTaskbar -AppName "Webex"
+Write-Step 9 'Webex'
+if (Read-YesNo 'Does the user use Webex?') {
+    Write-Status 'Install Webex from Software Center.' Action
+    Pause-Script 'Press Enter after Webex has been installed...'
+    Pin-AppToTaskbar -AppName 'Webex' -Retries 5
 }
 else {
-    Write-Host `
-        "  Skipping Webex." `
-        -ForegroundColor Yellow
+    Write-Status 'Skipping Webex.' Skip
 }
 
-# ---------------------------------------------------------------------------
-# STEP 10 – PIN ZOOM
-# ---------------------------------------------------------------------------
-
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 10: Pinning Zoom Workplace" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-
-Pin-AppToTaskbar -AppName "Zoom Workplace"
+Write-Step 10 'Pinning Zoom Workplace'
+Pin-AppToTaskbar -AppName 'Zoom Workplace'
 
 # ---------------------------------------------------------------------------
 # STEP 11 – DEVICE TYPE CONFIGURATION
 # ---------------------------------------------------------------------------
 
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 11: Device Type Configuration" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
+Write-Step 11 'Device Type Configuration'
 
-do {
-    $deviceType =
-        Read-Host "Is this a Desktop or Laptop? (1=Desktop, 2=Laptop)"
-}
-while ($deviceType -notin @("1", "2"))
+$deviceType = Read-Choice 'Is this a Desktop or Laptop? (1=Desktop, 2=Laptop)' '1', '2'
 
-if ($deviceType -eq "1") {
-    Write-Host ""
-    Write-Host `
-        "  Enabling Remote Desktop..." `
-        -ForegroundColor Yellow
+if ($deviceType -eq '1') {
+    Write-Status 'Enabling Remote Desktop...'
+    Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' `
+        -Name fDenyTSConnections -Value 0
+    Enable-NetFirewallRule -Group '@FirewallAPI.dll,-28752'   # 'Remote Desktop', any OS language
+    Write-Status 'Remote Desktop enabled.' Ok
 
-    Set-ItemProperty `
-        -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" `
-        -Name "fDenyTSConnections" `
-        -Value 0
+    Write-Status 'Adding Remote Desktop users...'
+    $userGatorlink, $techGatorlink, $techAdmAccount | ForEach-Object { Add-RemoteDesktopUser -Username $_ }
 
-    Enable-NetFirewallRule `
-        -DisplayGroup "Remote Desktop"
+    do { $rdpFilePath = (Read-Host 'Enter the full path for the RDP file').Trim('"', ' ') } while (-not $rdpFilePath)
 
-    Write-Host `
-        "  [+] Remote Desktop enabled." `
-        -ForegroundColor Green
+    $rdpDir = Split-Path $rdpFilePath -Parent
+    if ($rdpDir -and -not (Test-Path $rdpDir)) { New-Item -Path $rdpDir -ItemType Directory -Force | Out-Null }
 
-    Write-Host `
-        "  Adding Remote Desktop users..." `
-        -ForegroundColor Yellow
+    @"
+screen mode id:i:2
+use multimon:i:0
+desktopwidth:i:1920
+desktopheight:i:1080
+session bpp:i:32
+compression:i:1
+keyboardhook:i:2
+audiocapturemode:i:0
+videoplaybackmode:i:1
+connection type:i:7
+networkautodetect:i:1
+bandwidthautodetect:i:1
+displayconnectionbar:i:1
+enableworkspacereconnect:i:0
+disable wallpaper:i:0
+allow font smoothing:i:0
+disable full window drag:i:1
+disable menu anims:i:1
+bitmapcachepersistenable:i:1
+full address:s:$env:COMPUTERNAME.$($Config.DnsSuffix)
+username:s:$($Config.DomainPrefix)\$userGatorlink
+audiomode:i:0
+redirectprinters:i:1
+redirectclipboard:i:1
+autoreconnection enabled:i:1
+authentication level:i:2
+prompt for credentials:i:0
+negotiate security layer:i:1
+"@ | Set-Content -Path $rdpFilePath -Encoding ASCII
 
-    Add-RemoteDesktopUser -Username $userGatorlink
-    Add-RemoteDesktopUser -Username $techGatorlink
-    Add-RemoteDesktopUser -Username $techAdmAccount
-
-    $computerName =
-        $env:COMPUTERNAME
-
-    $rdpFilePath =
-        Read-Host `
-            "Enter the full path for the RDP file"
-
-    $rdpFileLines = @(
-        "screen mode id:i:2",
-        "use multimon:i:0",
-        "desktopwidth:i:1920",
-        "desktopheight:i:1080",
-        "session bpp:i:32",
-        "compression:i:1",
-        "keyboardhook:i:2",
-        "audiocapturemode:i:0",
-        "videoplaybackmode:i:1",
-        "connection type:i:7",
-        "networkautodetect:i:1",
-        "bandwidthautodetect:i:1",
-        "displayconnectionbar:i:1",
-        "enableworkspacereconnect:i:0",
-        "disable wallpaper:i:0",
-        "allow font smoothing:i:0",
-        "disable full window drag:i:1",
-        "disable menu anims:i:1",
-        "bitmapcachepersistenable:i:1",
-        "full address:s:$computerName.ad.ufl.edu",
-        "username:s:UFAD\$userGatorlink",
-        "audiomode:i:0",
-        "redirectprinters:i:1",
-        "redirectclipboard:i:1",
-        "autoreconnection enabled:i:1",
-        "authentication level:i:2",
-        "prompt for credentials:i:0",
-        "negotiate security layer:i:1"
-    )
-
-    $rdpFileLines |
-        Out-File `
-            -FilePath $rdpFilePath `
-            -Encoding ASCII
-
-    Write-Host `
-        "  [+] RDP file saved to $rdpFilePath" `
-        -ForegroundColor Green
+    Write-Status "RDP file saved to $rdpFilePath" Ok
 }
 else {
-    Write-Host ""
-    Write-Host `
-        "  Pinning Cisco Secure Client..." `
-        -ForegroundColor Yellow
+    Write-Status 'Pinning Cisco Secure Client...'
+    Pin-AppToTaskbar -AppName 'Cisco Secure Client'
 
-    Pin-AppToTaskbar -AppName "Cisco Secure Client"
+    do { $desktopName = (Read-Host "Enter the user's Warrington-managed desktop computer name").Trim() } while (-not $desktopName)
 
-    $desktopComputerName =
-        Read-Host `
-            "Enter the user's Warrington-managed desktop computer name"
+    $rdpPath = Join-Path $env:TEMP 'NUO_RDP_Setup.rdp'
+    @"
+full address:s:$desktopName.$($Config.DnsSuffix)
+username:s:$($Config.DomainPrefix)\$userGatorlink
+prompt for credentials:i:1
+"@ | Set-Content -Path $rdpPath -Encoding ASCII
 
-    $temporaryRdpPath =
-        Join-Path $env:TEMP "NUO_RDP_Setup.rdp"
-
-    $laptopRdpLines = @(
-        "full address:s:$desktopComputerName.ad.ufl.edu",
-        "username:s:UFAD\$userGatorlink",
-        "prompt for credentials:i:1"
-    )
-
-    $laptopRdpLines |
-        Out-File `
-            -FilePath $temporaryRdpPath `
-            -Encoding ASCII
-
-    Start-Process `
-        -FilePath "mstsc.exe" `
-        -ArgumentList ('"{0}"' -f $temporaryRdpPath)
-
-    Write-Host `
-        "  [+] Remote Desktop Connection launched." `
-        -ForegroundColor Green
-
-    Pause-Script `
-        "Press Enter after the Remote Desktop window opens..."
+    Start-Process -FilePath mstsc.exe -ArgumentList "`"$rdpPath`""
+    Write-Status 'Remote Desktop Connection launched.' Ok
+    Pause-Script 'Press Enter after the Remote Desktop window opens...'
 }
 
 # ---------------------------------------------------------------------------
 # STEP 12 – BIOMETRIC SIGN-IN
 # ---------------------------------------------------------------------------
 
-Write-Host ""
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
-Write-Host " Step 12: Biometric Sign-In" -ForegroundColor Cyan
-Write-Host "--------------------------------------------" -ForegroundColor Cyan
+Write-Step 12 'Biometric Sign-In'
 
-$biometric =
-    Read-Host `
-        "Would the user like facial or fingerprint recognition? (Y/N)"
-
-if ($biometric -match "^[Yy]") {
-    Start-Process "ms-settings:signinoptions"
-
-    Write-Host `
-        "  [+] Sign-in options opened." `
-        -ForegroundColor Green
+if (Read-YesNo 'Would the user like facial or fingerprint recognition?') {
+    Start-Process 'ms-settings:signinoptions'
+    Write-Status 'Sign-in options opened.' Ok
 }
 else {
-    Write-Host `
-        "  Skipping biometric setup." `
-        -ForegroundColor Yellow
+    Write-Status 'Skipping biometric setup.' Skip
 }
 
 # ---------------------------------------------------------------------------
 # COMPLETE
 # ---------------------------------------------------------------------------
 
-Write-Host ""
-Write-Host "============================================" -ForegroundColor Green
-Write-Host "   Device Deployment Complete!" -ForegroundColor Green
-Write-Host "============================================" -ForegroundColor Green
-Write-Host ""
-
-Read-Host `
-    "Deployment finished. Press Enter to close this window" `
-    | Out-Null
+Write-Host ''
+Write-Host ('=' * 44) -ForegroundColor Green
+Write-Host '   Device Deployment Complete!' -ForegroundColor Green
+Write-Host ('=' * 44) -ForegroundColor Green
+Write-Host ''
+Read-Host 'Deployment finished. Press Enter to close this window' | Out-Null
