@@ -14,7 +14,34 @@
     Run as Administrator, signed in as the END USER (elevated with their own
     token). Per-user paths (LOCALAPPDATA, taskbar, browser profiles) resolve
     to the account running the script.
+
+    Requires PowerShell 7. If started from Windows PowerShell 5.1 (for
+    example via right-click > Run with PowerShell), it relaunches itself in
+    PowerShell 7 in the same window. Keep this file parsable by 5.1 (no
+    ternary, ?? or && operators) so that relaunch can run.
 #>
+
+# ---------------------------------------------------------------------------
+# RELAUNCH IN POWERSHELL 7
+# ---------------------------------------------------------------------------
+
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    $pwshPath = $null
+    $pwshCmd  = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+    if ($pwshCmd) { $pwshPath = $pwshCmd.Source }
+    elseif (Test-Path "$env:ProgramFiles\PowerShell\7\pwsh.exe") { $pwshPath = "$env:ProgramFiles\PowerShell\7\pwsh.exe" }
+
+    if ($pwshPath) {
+        Write-Host 'Relaunching in PowerShell 7...' -ForegroundColor Cyan
+        & $pwshPath -NoProfile -ExecutionPolicy (Get-ExecutionPolicy) -File $PSCommandPath
+        exit $LASTEXITCODE
+    }
+
+    Write-Host 'This script requires PowerShell 7, which is not installed on this computer.' -ForegroundColor Red
+    Write-Host 'Install PowerShell 7, then run this script again.' -ForegroundColor Yellow
+    Read-Host 'Press Enter to close this window' | Out-Null
+    exit 1
+}
 
 $ErrorActionPreference = 'Stop'
 
@@ -35,6 +62,8 @@ $Config = @{
     NaviGatorUrl = 'https://chat.ai.it.ufl.edu/'
     DomainPrefix = 'UFAD'
     DnsSuffix    = 'ad.ufl.edu'
+    ZoomOrigin   = 'https://ufl.zoom.us'
+    ZoomSchemes  = @('zoommtg', 'zoomus')
 }
 
 $NuoBookmarks = @(
@@ -307,6 +336,54 @@ function Add-NuoBookmarksToChromium {
     }
 }
 
+function Set-ZoomLinkPolicy {
+    <# Lets the browser open Zoom meeting links without the "Always allow"
+       prompt, using a machine-wide browser policy. Returns $true on success.
+       An existing value (for example from Group Policy or Intune) is left
+       alone, and the caller falls back to the manual prompt. #>
+    param([Parameter(Mandatory)][string]$BrowserChoice)
+
+    switch ($BrowserChoice) {
+        { $_ -in '1', '3' } {
+            # Chrome / Edge: AutoLaunchProtocolsFromOrigins
+            $key = if ($_ -eq '1') { 'HKLM:\SOFTWARE\Policies\Google\Chrome' }
+                   else            { 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' }
+            $name  = 'AutoLaunchProtocolsFromOrigins'
+            $value = ConvertTo-Json -Compress -InputObject @(
+                foreach ($scheme in $Config.ZoomSchemes) {
+                    [ordered]@{ protocol = $scheme; allowed_origins = @($Config.ZoomOrigin) }
+                })
+        }
+        '2' {
+            # Firefox: Handlers (per link type; Firefox cannot limit it to one site)
+            $key     = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
+            $name    = 'Handlers'
+            $schemes = [ordered]@{}
+            foreach ($scheme in $Config.ZoomSchemes) {
+                $schemes[$scheme] = [ordered]@{ action = 'useSystemDefault'; ask = $false }
+            }
+            $value = ConvertTo-Json -Compress -Depth 5 -InputObject @{ schemes = $schemes }
+        }
+    }
+
+    try {
+        $existing = (Get-ItemProperty -Path $key -Name $name -ErrorAction SilentlyContinue).$name
+        if ($existing -and $existing -ne $value) {
+            Write-Warning "$name is already set on this computer (likely by Group Policy or Intune); not changing it."
+            return $false
+        }
+        if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+        Set-ItemProperty -Path $key -Name $name -Value $value -Type String
+        Write-Status "Zoom links from $($Config.ZoomOrigin) will open without a prompt (policy $name)." Ok
+        Write-Status 'The setting takes effect the next time the browser starts.'
+        return $true
+    }
+    catch {
+        Write-Warning "Could not set the Zoom link policy: $($_.Exception.Message)"
+        return $false
+    }
+}
+
 function Set-DefaultBrowser {
     param([hashtable]$Browser)
     Write-Host "`nOpening Default Apps for $($Browser.Name)..." -ForegroundColor Magenta
@@ -322,10 +399,11 @@ function Start-CopilotDownload {
     $file = Join-Path $dir 'M365CopilotDesktopInstaller.exe'
     New-Item -Path $dir -ItemType Directory -Force | Out-Null
 
-    $job = Start-Job -ArgumentList $Config.CopilotUrl, $file -ScriptBlock {
+    # A thread job runs in this process: no second PowerShell to start up.
+    $job = Start-ThreadJob -ArgumentList $Config.CopilotUrl, $file -ScriptBlock {
         param($Url, $OutFile)
-        $ProgressPreference = 'SilentlyContinue'   # progress bar slows Invoke-WebRequest dramatically
-        Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -ErrorAction Stop
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -Uri $Url -OutFile $OutFile -ErrorAction Stop
     }
     [PSCustomObject]@{ Job = $job; File = $file; Dir = $dir }
 }
@@ -378,8 +456,8 @@ function Install-NaviGatorChatWebApp {
             Write-Status 'Install the site as an app manually from the Firefox menu if needed.' Action
         }
         '3' {
-            # No -Wait: in Windows PowerShell it waits for every child process,
-            # so the script would hang until Edge was closed.
+            # No -Wait: Edge keeps running after the install, so waiting on it
+            # would hang the script until Edge was closed.
             Start-Process -FilePath $path -ArgumentList "--install-app=$url"
             Write-Status 'Confirm the install prompt in Edge if one appears.' Action
             Pause-Script 'Press Enter after NaviGator Chat is installed...'
@@ -484,8 +562,11 @@ if ($browserChoice -in '1', '2') {
     Pause-Script 'Press Enter after browser synchronization is configured...'
 }
 
-Write-Host "`nIn $($browser.Name), open a Zoom meeting link and allow ufl.zoom.us to open Zoom links." -ForegroundColor Magenta
-Pause-Script 'Press Enter after the Zoom link preference is configured...'
+Write-Status 'Allowing ufl.zoom.us to open Zoom meeting links...'
+if (-not (Set-ZoomLinkPolicy -BrowserChoice $browserChoice)) {
+    Write-Host "`nIn $($browser.Name), open a Zoom meeting link and allow ufl.zoom.us to open Zoom links." -ForegroundColor Magenta
+    Pause-Script 'Press Enter after the Zoom link preference is configured...'
+}
 
 # ---------------------------------------------------------------------------
 # STEP 4 – NUO BOOKMARKS
