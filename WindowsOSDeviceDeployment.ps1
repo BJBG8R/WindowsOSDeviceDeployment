@@ -7,7 +7,7 @@
     Configures a Windows device: clears taskbar pins, collects user info,
     configures the preferred browser, adds NUO bookmarks (Chrome/Edge),
     installs Microsoft 365 Copilot, installs NaviGator Chat as a web app,
-    pins applications, configures Remote Desktop / laptop RDP access, and
+    installs Webex from Software Center, pins applications, configures Remote Desktop / laptop RDP access, and
     optionally opens biometric sign-in settings.
 
 .NOTES
@@ -64,6 +64,10 @@ $Config = @{
     DnsSuffix    = 'ad.ufl.edu'
     ZoomOrigin   = 'https://ufl.zoom.us'
     ZoomSchemes  = @('zoommtg', 'zoomus')
+    # Same file as T:\Brian Buckley_Temp\NUO\...; the full network path is used
+    # because mapped drive letters are often hidden from elevated sessions.
+    WebexAppName = 'Cisco Webex - UF'   # name as listed in Software Center
+    FirefoxBookmarksFile ='\\ad.ufl.edu\wcba\temp\Brian Buckley_Temp\NUO\Firefox NUO Bookmarks.html'
 }
 
 $NuoBookmarks = @(
@@ -467,6 +471,70 @@ function Install-NaviGatorChatWebApp {
     Pin-AppToTaskbar -AppName 'NaviGator Chat'
 }
 
+function Test-WebexInstalled {
+    <# True if Webex appears in Programs and Features (machine or user install). #>
+    $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    [bool](Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -match '^(Cisco )?Webex' })
+}
+
+function Get-SoftwareCenterApp {
+    <# Looks up an application in Software Center (Configuration Manager client).
+       An app can be listed twice, for the machine and for the user; the machine
+       entry is preferred because this script runs as administrator. #>
+    param([Parameter(Mandatory)][string]$Name)
+    Get-CimInstance -Namespace 'root\ccm\ClientSDK' -ClassName CCM_Application -ErrorAction Stop |
+        Where-Object { $_.Name -eq $Name } |
+        Sort-Object { -not $_.IsMachineTarget } |
+        Select-Object -First 1
+}
+
+function Start-SoftwareCenterInstall {
+    <# Asks Software Center to install an app. Returns immediately; the install
+       continues in the background. Use Wait-SoftwareCenterInstall to wait. #>
+    param([Parameter(Mandatory)][string]$Name)
+    $app = Get-SoftwareCenterApp -Name $Name
+    if (-not $app) { throw "'$Name' is not available in Software Center on this computer." }
+    if ($app.InstallState -eq 'Installed') { return $app }
+
+    $result = Invoke-CimMethod -Namespace 'root\ccm\ClientSDK' -ClassName CCM_Application -MethodName Install -Arguments @{
+        Id                = $app.Id
+        Revision          = $app.Revision
+        IsMachineTarget   = $app.IsMachineTarget
+        EnforcePreference = [uint32]0       # install now
+        Priority          = 'High'
+        IsRebootIfNeeded  = $false          # never restart the computer mid-deployment
+    }
+    if ($result.ReturnValue -ne 0) {
+        throw "Software Center did not accept the install request for '$Name' (code $($result.ReturnValue))."
+    }
+    $app
+}
+
+function Wait-SoftwareCenterInstall {
+    param([Parameter(Mandatory)]$App, [int]$TimeoutMinutes = 30)
+    $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+    try {
+        while ((Get-Date) -lt $deadline) {
+            $current = Get-SoftwareCenterApp -Name $App.Name
+            if ($current.InstallState -eq 'Installed') { return }
+            if ($current.InstallState -eq 'Error' -or $current.EvaluationState -eq 13) {
+                throw "Software Center reported an error installing '$($App.Name)' (error code $($current.ErrorCode))."
+            }
+            if ($current.EvaluationState -in 8, 9, 10) {
+                Write-Warning "'$($App.Name)' needs a restart to finish installing. Restart after the deployment."
+                return
+            }
+            Write-Host '.' -NoNewline -ForegroundColor Yellow
+            Start-Sleep -Seconds 10
+        }
+        throw "Timed out after $TimeoutMinutes minutes waiting for '$($App.Name)' to install."
+    }
+    finally { Write-Host '' }
+}
+
 function Add-RemoteDesktopUser {
     param([Parameter(Mandatory)][string]$Username)
     $member = "$($Config.DomainPrefix)\$Username"
@@ -493,6 +561,15 @@ Write-Host ('=' * 44) -ForegroundColor Cyan
 
 # Download now; it finishes in the background during the interactive steps.
 $copilotDownload = Start-CopilotDownload
+
+# Start the Webex install too; Software Center installs it in the background
+# and step 9 waits for it. A failure here is reported in step 9.
+$webexInstall = $null
+$webexError   = $null
+try {
+    if (-not (Test-WebexInstalled)) { $webexInstall = Start-SoftwareCenterInstall -Name $Config.WebexAppName }
+}
+catch { $webexError = $_.Exception.Message }
 
 Write-Step 1 'Clearing the Taskbar'
 
@@ -581,9 +658,31 @@ if (Read-YesNo 'Would you like to add NUO bookmarks to the browser?') {
         }
     }
     else {
-        Write-Status "$($browser.Name) bookmark automation is not supported. Add these manually:" Skip
-        $NuoBookmarks | ForEach-Object { Write-Host "  $($_.Name): $($_.Url)" -ForegroundColor White }
-        Pause-Script "Press Enter after adding the $($browser.Name) bookmarks manually..."
+        # Firefox: the tech imports a prepared bookmarks file in the Library window.
+        $importFile = $Config.FirefoxBookmarksFile
+
+        $firefoxPath = Get-BrowserPath $browser
+        if ($firefoxPath) {
+            Start-Process -FilePath $firefoxPath -ArgumentList '-chrome', 'chrome://browser/content/places/places.xhtml'
+            Write-Status 'Opened the Firefox bookmark manager (Library).' Ok
+        }
+        else {
+            Write-Warning 'Firefox could not be found. Open its bookmark manager with Ctrl+Shift+O.'
+        }
+
+        if (Test-Path -LiteralPath $importFile) {
+            Set-Clipboard -Value $importFile
+            Write-Status 'In the Library window, choose Import and Backup > Import Bookmarks from HTML...' Action
+            Write-Status 'Select this file (its path is on the clipboard; paste it into the File name box):' Action
+            Write-Host "  $importFile" -ForegroundColor White
+            Pause-Script 'Press Enter after the NUO bookmarks have been imported...'
+        }
+        else {
+            # Fallback: the file share is unavailable, so list the bookmarks to add by hand.
+            Write-Warning "Could not reach $importFile. Add these bookmarks manually instead:"
+            $NuoBookmarks | ForEach-Object { Write-Host "  $($_.Name): $($_.Url)" -ForegroundColor White }
+            Pause-Script "Press Enter after adding the $($browser.Name) bookmarks manually..."
+        }
     }
 }
 else {
@@ -622,14 +721,25 @@ Write-Step 8 'Pinning OneNote and Teams'
 'OneNote', 'Microsoft Teams' | ForEach-Object { Pin-AppToTaskbar -AppName $_ }
 
 Write-Step 9 'Webex'
-if (Read-YesNo 'Does the user use Webex?') {
-    Write-Status 'Install Webex from Software Center.' Action
+try {
+    if ($webexError) { throw $webexError }
+    if ($webexInstall) {
+        Write-Status "Waiting for Software Center to finish installing $($Config.WebexAppName)..."
+        Wait-SoftwareCenterInstall -App $webexInstall
+        Write-Status 'Webex is installed.' Ok
+    }
+    else {
+        Write-Status 'Webex is already installed.' Ok
+    }
+}
+catch {
+    # Fallback: the tech installs it by hand.
+    Write-Warning "Webex could not be installed automatically: $($_.Exception.Message)"
+    Write-Status "Install '$($Config.WebexAppName)' from Software Center." Action
+    try { Start-Process 'softwarecenter:Page=AvailableSoftware' } catch { }
     Pause-Script 'Press Enter after Webex has been installed...'
-    Pin-AppToTaskbar -AppName 'Webex' -Retries 5
 }
-else {
-    Write-Status 'Skipping Webex.' Skip
-}
+Pin-AppToTaskbar -AppName 'Webex' -Retries 5
 
 Write-Step 10 'Pinning Zoom Workplace'
 Pin-AppToTaskbar -AppName 'Zoom Workplace'
