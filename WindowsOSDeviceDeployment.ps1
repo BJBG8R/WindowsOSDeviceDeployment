@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    NUO Device Deployment Script
+    DMBTC Device Deployment Script
 
 .DESCRIPTION
     Configures a Windows device: sets the taskbar pins, collects user info,
@@ -136,7 +136,7 @@ function Write-Step {
 
 function Write-Status {
     param([string]$Message, [ValidateSet('Info', 'Ok', 'Action', 'Skip')][string]$Type = 'Info')
-    $color = @{ Info = 'Yellow'; Ok = 'Green'; Action = 'Magenta'; Skip = 'Yellow' }[$Type]
+    $color = @{ Info = 'Yellow'; Ok = 'Green'; Action = 'Cyan'; Skip = 'Yellow' }[$Type]
     $prefix = if ($Type -eq 'Ok') { '  [+] ' } else { '  ' }
     Write-Host "$prefix$Message" -ForegroundColor $color
 }
@@ -433,11 +433,14 @@ function Add-NuoBookmarksToChromium {
 function Close-Browser {
     <# Closes a browser the normal way, so it saves its files, and only forces
        what is still running afterwards (for example background apps). #>
-    param([Parameter(Mandatory)][hashtable]$Browser)
+    param(
+        [Parameter(Mandatory)][hashtable]$Browser,
+        [string]$Reason = 'to add the NUO folder'
+    )
 
     if (-not (Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue)) { return }
 
-    Write-Status "$($Browser.Name) must close to add the NUO folder." Action
+    Write-Status "$($Browser.Name) must close $Reason." Action
     Pause-Script "Press Enter to close $($Browser.Name) and continue..."
 
     # Each call closes one window, so repeat until none are left.
@@ -564,7 +567,7 @@ function Get-DefaultAppsUri {
 
 function Set-DefaultBrowser {
     param([hashtable]$Browser)
-    Write-Host "`nOpening Default Apps for $($Browser.Name)..." -ForegroundColor Magenta
+    Write-Host "`nOpening Default Apps for $($Browser.Name)..." -ForegroundColor Cyan
     Start-Process (Get-DefaultAppsUri $Browser)
     Write-Host "`nACTION REQUIRED: Click 'Set default' for $($Browser.Name)." -ForegroundColor Yellow
     Pause-Script "Press Enter after clicking 'Set default' for $($Browser.Name)..."
@@ -735,7 +738,7 @@ function Add-RemoteDesktopUser {
 # ---------------------------------------------------------------------------
 
 Write-Host ('=' * 44) -ForegroundColor Cyan
-Write-Host '   NUO Device Deployment Script' -ForegroundColor Cyan
+Write-Host '   DMBTC Device Deployment Script' -ForegroundColor Cyan
 Write-Host ('=' * 44) -ForegroundColor Cyan
 
 # Download now; it finishes in the background during the interactive steps.
@@ -783,13 +786,13 @@ if ($browser.SyncUrl) {
     $browserPath = Get-BrowserPath $browser
     if ($browserPath) { Start-Process -FilePath $browserPath -ArgumentList $browser.SyncUrl }
     else { Write-Warning "$($browser.Name) could not be found on this computer. Open it manually." }
-    Write-Host "`nAsk the user to sign in to $($browser.Name) synchronization." -ForegroundColor Magenta
+    Write-Host "`nAsk the user to sign in to $($browser.Name) synchronization." -ForegroundColor Cyan
     Pause-Script 'Press Enter after browser synchronization is configured...'
 }
 
 Write-Status 'Allowing ufl.zoom.us to open Zoom meeting links...'
 if (-not (Set-ZoomLinkPolicy -BrowserChoice $browserChoice)) {
-    Write-Host "`nIn $($browser.Name), open a Zoom meeting link and allow ufl.zoom.us to open Zoom links." -ForegroundColor Magenta
+    Write-Host "`nIn $($browser.Name), open a Zoom meeting link and allow ufl.zoom.us to open Zoom links." -ForegroundColor Cyan
     Pause-Script 'Press Enter after the Zoom link preference is configured...'
 }
 
@@ -820,10 +823,13 @@ if (Read-YesNo 'Would you like to add NUO bookmarks to the browser?') {
 
         if (Test-Path -LiteralPath $importFile) {
             Set-Clipboard -Value $importFile
+            # A Library import always lands under Bookmarks Menu, so the file holds
+            # NUO at its top level and the tech drags it onto the toolbar.
             Write-Status 'In the Library window, choose Import and Backup > Import Bookmarks from HTML...' Action
             Write-Status 'Select this file (its path is on the clipboard; paste it into the File name box):' Action
             Write-Host "  $importFile" -ForegroundColor White
-            Pause-Script 'Press Enter after the NUO bookmarks have been imported...'
+            Write-Status 'Then, in the navigation pane, drag Bookmarks Menu > NUO onto Bookmarks Toolbar.' Action
+            Pause-Script 'Press Enter after NUO is under All Bookmarks > Bookmarks Toolbar...'
         }
         else {
             # Fallback: the file share is unavailable, so list the bookmarks to add by hand.
@@ -833,6 +839,13 @@ if (Read-YesNo 'Would you like to add NUO bookmarks to the browser?') {
         }
 
         Set-FirefoxBookmarksToolbar
+
+        # Firefox reads policies only at start-up, so restart it to show the toolbar.
+        if ($firefoxPath) {
+            Close-Browser -Browser $browser -Reason 'and restart to show the bookmarks toolbar'
+            Start-Process -FilePath $firefoxPath
+            Write-Status 'Firefox restarted. The bookmarks toolbar should now show NUO.' Ok
+        }
     }
 }
 else {

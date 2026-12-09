@@ -27,7 +27,7 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] Open **Windows PowerShell 5.1** as administrator, run the script by its full network path, and confirm it shows *Relaunching in PowerShell 7...* and continues in the same window
 - [ ] Run once from **PowerShell 7** as administrator; it starts without relaunching
 - [ ] Run once from a **non-administrator** window; it refuses to start with an administrator error
-- [ ] The NUO banner appears and no red errors are shown
+- [ ] The **DMBTC Device Deployment Script** banner appears and no red errors are shown. Instructions to the tech show in cyan and are easy to read.
 
 ## Step 1: User information
 
@@ -66,8 +66,9 @@ Do at least these three runs so every browser and both device types are covered 
 **Firefox**
 - [ ] The Firefox **Library** window opens. Test once with Firefox **closed** and once with it **open**.
 - [ ] The import instructions and the file path appear, and the path is on the clipboard
-- [ ] **Import and Backup > Import Bookmarks from HTML...** with the pasted path imports the NUO bookmarks
-- [ ] *Firefox bookmarks toolbar set to Always show* appears. Close and reopen Firefox: the bookmarks toolbar shows on every page, and **View > Toolbars > Bookmarks Toolbar** has **Always Show** selected. `about:policies` lists **DisplayBookmarksToolbar**.
+- [ ] **Import and Backup > Import Bookmarks from HTML...** with the pasted path imports the NUO folder to **Bookmarks Menu > NUO** with all 8 links
+- [ ] After dragging NUO onto **Bookmarks Toolbar**, it is under **All Bookmarks > Bookmarks Toolbar**, nothing is left behind in **Bookmarks Menu**, and NUO shows on the toolbar
+- [ ] *Firefox bookmarks toolbar set to Always show* appears. The script asks to close Firefox, then restarts it (*Firefox restarted*). After the restart, the bookmarks toolbar shows on every page, and **View > Toolbars > Bookmarks Toolbar** has **Always Show** selected. `about:policies` lists **DisplayBookmarksToolbar**.
 - [ ] **When the share can't be reached** (disconnect from the network or VPN, or temporarily point `FirefoxBookmarksFile` at a path that doesn't exist): a warning appears, followed by the manual list of 8 bookmarks
 
 **Answering N**
