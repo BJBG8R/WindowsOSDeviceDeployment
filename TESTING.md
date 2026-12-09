@@ -78,15 +78,15 @@ Do at least these three runs so every browser and both device types are covered 
 ## Step 4: Microsoft 365 Copilot
 
 - [ ] *Waiting for the ... download* appears only if the download is still running
-- [ ] *Microsoft 365 Copilot installation completed* appears, and the app opens or appears in the Start menu
+- [ ] *Microsoft 365 Copilot installation completed* appears, and the app is in the Start menu. If the app opens after installing, *Closed Microsoft 365 Copilot* appears and its window closes within about 10 seconds.
 - [ ] *'Copilot' will be pinned* (or *'Microsoft 365 Copilot'*) appears. This must be the Microsoft 365 app, not the Windows Copilot app.
 - [ ] `%TEMP%\M365CopilotInstall` was deleted afterwards
 - [ ] **Download failure test (optional, one run):** disconnect the network right after starting the script. Step 4 shows a warning and the script **continues** to step 5.
 
 ## Step 5: NaviGator Chat
 
-- [ ] **Chrome:** the site opens and the menu instructions appear. After **Install page as app**, *'NaviGator Chat ...' will be pinned* appears.
-- [ ] **Edge:** the site opens with the menu steps (**... > Apps > Install this site as an app**). After installing, *'NaviGator Chat ...' will be pinned* appears.
+- [ ] **Chrome:** *Google Chrome will install NaviGator Chat automatically* appears, Chrome opens, and **without any action by the tech**, *'NaviGator Chat ...' will be pinned* appears within about 2 minutes. `chrome://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu under **Chrome Apps**.
+- [ ] **Edge:** *Microsoft Edge will install NaviGator Chat automatically* appears, Edge opens, and **without any action by the tech**, *'NaviGator Chat' will be pinned* appears within about 2 minutes. `edge://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu.
 - [ ] **Firefox:** the site opens with steps to install it from the web apps button in the address bar. After installing, *'NaviGator Chat ...' will be pinned* appears, or a yellow warning to pin it by hand. Note which: ____ . Also note whether Firefox offered its own pin prompt: ____
 - [ ] **Firefox older than 143:** a warning says to update Firefox before installing
 
@@ -155,6 +155,10 @@ Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox' -Name Handlers -Er
 
 # Firefox bookmarks toolbar policy
 Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox' -Name DisplayBookmarksToolbar -ErrorAction SilentlyContinue
+
+# NaviGator Chat install policies (note whether the browser also removes the app: ____ ; if not, uninstall it from chrome://apps or edge://apps)
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome'  -Name WebAppInstallForceList -ErrorAction SilentlyContinue
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name WebAppInstallForceList -ErrorAction SilentlyContinue
 
 # Taskbar layout policy (takes effect at next sign-in)
 Remove-ItemProperty 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name StartLayoutFile, LockedStartLayout -ErrorAction SilentlyContinue

@@ -97,6 +97,7 @@ $Browsers = @{
                   "$pf86\Google\Chrome\Application\chrome.exe",
                   "$lad\Google\Chrome\Application\chrome.exe")
         UserData = "$lad\Google\Chrome\User Data"
+        PolicyKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
         # Names of the three top-level bookmark folders (bar, other, mobile).
         RootNames = @('Bookmarks bar', 'Other bookmarks', 'Mobile bookmarks')
     }
@@ -118,6 +119,7 @@ $Browsers = @{
                   "$pf86\Microsoft\Edge\Application\msedge.exe",
                   "$lad\Microsoft\Edge\Application\msedge.exe")
         UserData = "$lad\Microsoft\Edge\User Data"
+        PolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
         RootNames = @('Favorites bar', 'Other favorites', 'Mobile favorites')
     }
 }
@@ -609,10 +611,73 @@ function Install-Microsoft365Copilot {
             throw "Microsoft 365 Copilot installation failed with exit code $($p.ExitCode)."
         }
         Write-Status 'Microsoft 365 Copilot installation completed.' Ok
+        Close-Microsoft365Copilot
     }
     finally {
         Remove-Job -Job $Download.Job -Force -ErrorAction SilentlyContinue
         Remove-Item -Path $Download.Dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Close-Microsoft365Copilot {
+    <# The installer opens Microsoft 365 Copilot when it finishes (--start).
+       Waits up to 30 seconds for it to appear, then closes it: normally
+       first, then by force for anything still running. Its processes run
+       from the Microsoft.MicrosoftOfficeHub package folder. #>
+    $getCopilot = {
+        @(Get-Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -like '*\WindowsApps\Microsoft.MicrosoftOfficeHub_*' })
+    }
+
+    $deadline = (Get-Date).AddSeconds(30)
+    while (-not (& $getCopilot) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+    if (-not (& $getCopilot)) { return }
+
+    Start-Sleep -Seconds 3   # let its window finish opening
+    & $getCopilot | Where-Object { $_.MainWindowHandle -ne 0 } |
+        ForEach-Object { $null = $_.CloseMainWindow() }
+    Start-Sleep -Seconds 3
+    & $getCopilot | Stop-Process -Force -ErrorAction SilentlyContinue
+    Write-Status 'Closed Microsoft 365 Copilot.' Ok
+}
+
+function Set-WebAppInstallPolicy {
+    <# Has Chrome or Edge install a site as a web app by itself, using the
+       WebAppInstallForceList policy (machine-wide; the browser applies it
+       while running, without a restart). Users cannot uninstall apps
+       installed this way. An existing list (for example from Group Policy)
+       is kept and the site is added to it. Returns $true on success. #>
+    param(
+        [Parameter(Mandatory)][hashtable]$Browser,
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    $key       = $Browser.PolicyKey
+    $valueName = 'WebAppInstallForceList'
+    try {
+        $list = @()
+        $existing = (Get-ItemProperty -Path $key -Name $valueName -ErrorAction SilentlyContinue).$valueName
+        if ($existing) { $list = @($existing | ConvertFrom-Json) }
+
+        if ($list | Where-Object { $_.url -eq $Url }) {
+            Write-Status "$Name is already in $($Browser.Name)'s web app install policy." Ok
+            return $true
+        }
+        $list += [PSCustomObject][ordered]@{
+            url                      = $Url
+            default_launch_container = 'window'
+            custom_name              = $Name
+        }
+        if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+        Set-ItemProperty -Path $key -Name $valueName -Type String `
+            -Value (ConvertTo-Json -Compress -Depth 5 -InputObject @($list))
+        Write-Status "$($Browser.Name) will install $Name automatically (policy $valueName)." Ok
+        return $true
+    }
+    catch {
+        Write-Warning "Could not set $($Browser.Name)'s web app install policy: $($_.Exception.Message)"
+        return $false
     }
 }
 
@@ -626,12 +691,24 @@ function Install-NaviGatorChatWebApp {
     Write-Status "Installing NaviGator Chat as a web app in $($Browser.Name)..."
 
     switch ($BrowserChoice) {
-        '1' {
-            # --app only opens a window; it does not create the Start-menu
-            # entry that pinning needs, so the install itself is manual.
+        { $_ -in '1', '3' } {
+            # Chrome and Edge install it on their own from the
+            # WebAppInstallForceList policy while running; the pin below waits
+            # for it to appear. If the policy can't be set, the tech installs it.
             Start-Process -FilePath $path -ArgumentList $url
-            Write-Status "In Chrome, open the menu > Cast, save, and share > Install page as app." Action
-            Pause-Script 'Press Enter after NaviGator Chat is installed...'
+            if (Set-WebAppInstallPolicy -Browser $Browser -Url $url -Name 'NaviGator Chat') {
+                Write-Status "Waiting for $($Browser.Name) to install NaviGator Chat (up to 2 minutes)..."
+            }
+            else {
+                Write-Status "In $($Browser.Name), on the NaviGator Chat page:" Action
+                if ($_ -eq '1') {
+                    Write-Host '  Open the menu > Cast, save, and share > Install page as app.' -ForegroundColor White
+                }
+                else {
+                    Write-Host '  Open the menu (...) > Apps > Install this site as an app, then click Install.' -ForegroundColor White
+                }
+                Pause-Script 'Press Enter after NaviGator Chat is installed...'
+            }
         }
         '2' {
             # Firefox 143+ on Windows can install a site as a web app, but only
@@ -646,15 +723,6 @@ function Install-NaviGatorChatWebApp {
             Write-Host '  2. If Firefox offers to pin the app to the taskbar, accept it (the script also pins it).' -ForegroundColor White
             Pause-Script 'Press Enter after NaviGator Chat is installed...'
         }
-        '3' {
-            # Edge has no reliable command-line install, so the tech installs it
-            # from the menu, as with Chrome.
-            Start-Process -FilePath $path -ArgumentList $url
-            Write-Status 'In Edge, on the NaviGator Chat page:' Action
-            Write-Host '  1. Open the menu (...) > Apps > Install this site as an app.' -ForegroundColor White
-            Write-Host '  2. Click Install. If Edge offers to pin the app to the taskbar, you can skip it (the script pins it).' -ForegroundColor White
-            Pause-Script 'Press Enter after NaviGator Chat is installed...'
-        }
     }
 
     # Pick the app made by the chosen browser: Chrome web apps have IDs that
@@ -662,9 +730,9 @@ function Install-NaviGatorChatWebApp {
     # Apps) have a plain GUID as their ID. Edge web apps are registered as
     # packaged apps, with IDs like 'chat.ai.it.ufl.edu-...!App'.
     switch ($BrowserChoice) {
-        '1' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike 'Chrome._crx_*' }
+        '1' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike 'Chrome._crx_*' -Retries 40 }
         '2' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike '????????-????-????-????-????????????' }
-        '3' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike '*!*' }
+        '3' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike '*!*' -Retries 40 }
     }
 
     # Pins appear in the order they were added, which would put NaviGator Chat
