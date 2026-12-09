@@ -1,0 +1,169 @@
+# Test checklist: WindowsOSDeviceDeployment.ps1
+
+Use this checklist on a **test device** before using the script for real deployments. Copy it for each test run and tick items as you go. If a result doesn't match, write down the step, what the console showed, and what you saw on screen.
+
+## Before you start
+
+- [ ] The test device is UF-managed, joined to UFAD, and on the UF network (on campus or VPN)
+- [ ] PowerShell 7 is installed (`pwsh -v` shows 7.x)
+- [ ] Software Center opens and lists **Cisco Webex - UF**
+- [ ] A test **user** account with local admin rights is signed in (not the tech's account)
+- [ ] The script is on the share and you know its full network path (`\\ad.ufl.edu\...`, not `T:\...`)
+- [ ] You have a desktop computer name to use for the laptop Remote Desktop test
+- [ ] Note the Windows version (**Settings > System > About**). On 25H2 or later, users can unpin the script's apps for good; on older versions those apps come back after the user unpins them.
+
+## Test runs
+
+Do at least these three runs so every browser and both device types are covered at least once. Reset the device between runs (see [Reset between runs](#reset-between-runs)).
+
+| Run | Browser | Device type | Webex already installed? | Outlook |
+|-----|---------|-------------|--------------------------|---------|
+| A   | Chrome  | Desktop     | No                       | New     |
+| B   | Edge    | Laptop      | Yes                      | Classic |
+| C   | Firefox | Desktop     | No                       | New     |
+
+## Starting the script
+
+- [ ] Open **Windows PowerShell 5.1** as administrator, run the script by its full network path, and confirm it shows *Relaunching in PowerShell 7...* and continues in the same window
+- [ ] Run once from **PowerShell 7** as administrator; it starts without relaunching
+- [ ] Run once from a **non-administrator** window; it refuses to start with an administrator error
+- [ ] The NUO banner appears and no red errors are shown
+
+## Step 1: User information
+
+- [ ] The user Gatorlink shown is the signed-in test user
+- [ ] Pressing Enter with no input asks for the tech Gatorlink again
+- [ ] The Tech ADM line shows `adm-<tech Gatorlink>`
+
+## Step 2: Browser setup
+
+- [ ] An invalid answer (for example `4`) asks again
+- [ ] Settings opens on the **chosen browser's own** Default Apps page, not the general list, and **Set default** works
+- [ ] *'<browser>' will be pinned to the taskbar* appears
+- [ ] **Chrome:** Chrome opens. Note whether it lands on the sync sign-in page or a blank tab: ____
+- [ ] **Firefox:** Firefox opens on **Settings > Sync**
+- [ ] **Edge:** no sync prompt and no browser window
+- [ ] *Zoom links from https://ufl.zoom.us will open without a prompt* appears, with no manual Zoom prompt
+- [ ] After restarting the browser, the policy page shows the value:
+  - Chrome: `chrome://policy` shows **AutoLaunchProtocolsFromOrigins**
+  - Edge: `edge://policy` shows **AutoLaunchProtocolsFromOrigins**
+  - Firefox: `about:policies` shows **Handlers**
+- [ ] A ufl.zoom.us meeting link opens the Zoom app **without** the "Always allow" prompt
+
+## Step 3: NUO bookmarks
+
+**Chrome / Edge**
+- [ ] If the browser is open, the script asks before closing it, and it closes **without** a "Restore pages?" message on the next start
+- [ ] *8 NUO bookmark(s) added* appears
+- [ ] **New profile with no bookmarks:** *has no bookmarks yet; creating its bookmarks file* appears, and the bookmarks still show up
+- [ ] Reopen the browser: the **NUO** folder is on the bookmarks/favorites bar with all 8 links, and the links work
+- [ ] *bookmarks bar set to Always show* appears. In the browser, right-click the bar: **Show bookmarks bar** (Chrome) / **Show favorites bar > Always** (Edge) is selected.
+- [ ] **With sync signed in:** after a few minutes, the NUO folder and the bar setting are still there
+- [ ] `Bookmarks.nuo-backup` exists in the profile folder
+- [ ] **No duplicates when run again:** rerun the script (or just this step) and confirm *0 NUO bookmark(s) added* and still 8 links
+- [ ] If the browser has more than one profile, the bookmarks went to the profile last used
+
+**Firefox**
+- [ ] The Firefox **Library** window opens. Test once with Firefox **closed** and once with it **open**.
+- [ ] The import instructions and the file path appear, and the path is on the clipboard
+- [ ] **Import and Backup > Import Bookmarks from HTML...** with the pasted path imports the NUO bookmarks
+- [ ] *Firefox bookmarks toolbar set to Always show* appears. Close and reopen Firefox: the bookmarks toolbar shows on every page, and **View > Toolbars > Bookmarks Toolbar** has **Always Show** selected. `about:policies` lists **DisplayBookmarksToolbar**.
+- [ ] **When the share can't be reached** (disconnect from the network or VPN, or temporarily point `FirefoxBookmarksFile` at a path that doesn't exist): a warning appears, followed by the manual list of 8 bookmarks
+
+**Answering N**
+- [ ] *Skipping NUO bookmarks* appears and nothing changes
+
+## Step 4: Microsoft 365 Copilot
+
+- [ ] *Waiting for the ... download* appears only if the download is still running
+- [ ] *Microsoft 365 Copilot installation completed* appears, and the app opens or appears in the Start menu
+- [ ] *'Copilot' will be pinned* (or *'Microsoft 365 Copilot'*) appears. This must be the Microsoft 365 app, not the Windows Copilot app.
+- [ ] `%TEMP%\M365CopilotInstall` was deleted afterwards
+- [ ] **Download failure test (optional, one run):** disconnect the network right after starting the script. Step 4 shows a warning and the script **continues** to step 5.
+
+## Step 5: NaviGator Chat
+
+- [ ] **Chrome:** the site opens and the menu instructions appear. After **Install page as app**, *'NaviGator Chat ...' will be pinned* appears.
+- [ ] **Edge:** the install prompt appears and the app installs. The script must **not** hang waiting for Edge to close. Confirm `--install-app` actually installs the app.
+- [ ] **Firefox:** the site opens with the manual-install warning, and nothing is added for pinning
+
+## Steps 6–9: Office and meeting apps
+
+- [ ] **Outlook (New):** *'Outlook' will be pinned* appears. After sign-in, the pinned icon opens **new** Outlook.
+- [ ] **Outlook (Classic):** *'Outlook (classic)' will be pinned* appears. After sign-in, the pinned icon opens **classic** Outlook.
+- [ ] OneNote and Microsoft Teams show *will be pinned*
+- [ ] **Webex not installed:** dots appear while it waits, then *Webex is installed*, and **Cisco Webex - UF** shows as Installed in Software Center
+- [ ] **Webex already installed:** *Webex is already installed* appears immediately
+- [ ] Webex shows *will be pinned*
+- [ ] The computer did **not** restart during the Webex install
+- [ ] Zoom Workplace shows *will be pinned*
+- [ ] Any app that couldn't be found shows a yellow warning, and the script continues
+
+## Step 10: Device type
+
+**Desktop**
+- [ ] *Remote Desktop enabled* appears. **Settings > System > Remote Desktop** shows it on.
+- [ ] All three accounts were added: user, tech, and `adm-<tech>` (**Computer Management > Local Users and Groups > Groups > Remote Desktop Users**)
+- [ ] Running again shows *already in Remote Desktop Users*, not an error
+- [ ] No path is asked for. **Remote Desktop - &lt;this computer's name&gt;.rdp** appears on the user's desktop (including a OneDrive-synced desktop).
+- [ ] From another computer, the `.rdp` file connects to this device as the user. With OneDrive, it also appears on the user's other devices' desktops.
+
+**Laptop**
+- [ ] Cisco Secure Client shows *will be pinned*
+- [ ] **Remote Desktop - &lt;desktop name&gt;.rdp** appears on the user's desktop (including a OneDrive-synced desktop)
+- [ ] Remote Desktop Connection opens pointing to `<desktop name>.ad.ufl.edu` with `UFAD\<user>`
+- [ ] Double-clicking the desktop shortcut later connects to the desktop (on campus or over Cisco Secure Client VPN)
+- [ ] Entering the full name (`<desktop name>.ad.ufl.edu`) also works, without `.ad.ufl.edu` being added twice
+
+## Step 11: Taskbar pins
+
+- [ ] *Taskbar layout saved to ...\NUO\TaskbarLayout.xml* appears, listing every app from the earlier steps
+- [ ] `%LOCALAPPDATA%\NUO\TaskbarLayout.xml` exists
+- [ ] Registry key `HKCU\SOFTWARE\Policies\Microsoft\Windows\Explorer` has **StartLayoutFile** (the path above) and **LockedStartLayout** = 1
+
+## Step 12: Biometric sign-in
+
+- [ ] **Y:** Settings opens at **Sign-in options**
+- [ ] **N:** *Skipping biometric setup* appears
+
+## Finish and sign-in
+
+- [ ] *Device Deployment Complete!* appears, followed by the sign-out reminder
+- [ ] **Sign out now? Y:** the user is signed out. **N:** the window waits for Enter.
+- [ ] **After signing back in, the taskbar shows only the listed apps, in the listed order:** File Explorer (left-most pin), browser, Copilot, NaviGator Chat (Chrome/Edge), Outlook, OneNote, Teams, Webex, Zoom, plus Cisco Secure Client on laptops. Pass / Fail: ____
+- [ ] Each pinned icon opens the right app. Check NaviGator Chat in particular: it should open the app made by the chosen browser.
+- [ ] The user can **pin their own** extra apps
+- [ ] **Unpinning:** unpin one of the script's apps, sign out and back in. On 25H2+ it should stay unpinned. On older versions it comes back. Result: ____
+
+## Error handling
+
+- [ ] Force an error in a required step: in a **test copy** of the script, add the line `throw 'Test error'` right after `Write-Step 1 'User Information'`, then run the copy. *SCRIPT FAILED* appears with *Test error*, and the window stays open until Enter.
+- [ ] Steps 3, 4, 5 and 11 show a warning and continue when they fail, instead of stopping the script
+
+## Reset between runs
+
+Run these as the **test user**, in PowerShell as administrator, on the **test device only**:
+
+```powershell
+# Zoom link policies
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome'  -Name AutoLaunchProtocolsFromOrigins -ErrorAction SilentlyContinue
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name AutoLaunchProtocolsFromOrigins -ErrorAction SilentlyContinue
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox' -Name Handlers -ErrorAction SilentlyContinue
+
+# Firefox bookmarks toolbar policy
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox' -Name DisplayBookmarksToolbar -ErrorAction SilentlyContinue
+
+# Taskbar layout policy (takes effect at next sign-in)
+Remove-ItemProperty 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name StartLayoutFile, LockedStartLayout -ErrorAction SilentlyContinue
+Remove-Item "$env:LOCALAPPDATA\NUO\TaskbarLayout.xml" -ErrorAction SilentlyContinue
+
+# Remote Desktop (desktop runs): turn off and remove the test accounts
+Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 1
+Remove-LocalGroupMember -SID 'S-1-5-32-555' -Member 'UFAD\<user>', 'UFAD\<tech>', 'UFAD\adm-<tech>' -ErrorAction SilentlyContinue
+```
+
+Then, by hand:
+- [ ] Delete the **NUO** bookmarks folder in each browser tested
+- [ ] Uninstall Webex if the next run needs it **not** installed
+- [ ] Delete any test `.rdp` files
+- [ ] **Once, if an earlier version of the script ran on this device:** that version wrote an empty taskbar layout to `%LOCALAPPDATA%\Microsoft\Windows\Shell\LayoutModification.xml`. Open it, and if its pin list is empty, delete it.
