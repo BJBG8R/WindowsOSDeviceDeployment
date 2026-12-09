@@ -133,6 +133,7 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] **Y, Y:** with the laptop docked and plugged in, closing the lid keeps it running on the external monitor
 - [ ] **Y, Y:** switch to another power plan (if the device has more than one, such as **Warrington Default**): the lid setting is **Do nothing** there too
 - [ ] If a warning says Group Policy controls the setting, note it: ____
+- [ ] **On a device without a lid** (desktop or virtual machine chosen as Laptop for testing): the success message appears, followed by a warning that Windows hides the lid setting on this device. Test the lid itself on a real laptop.
 
 ## Step 11: Taskbar pins
 
