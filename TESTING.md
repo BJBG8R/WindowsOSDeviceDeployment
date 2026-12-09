@@ -132,7 +132,7 @@ Do at least these three runs so every browser and both device types are covered 
 
 - [ ] *Device Deployment Complete!* appears, followed by the sign-out reminder
 - [ ] **Sign out now? Y:** the user is signed out. **N:** the window waits for Enter.
-- [ ] **After signing back in, the taskbar shows only the listed apps, in the listed order:** File Explorer (left-most pin), browser, Copilot, NaviGator Chat (Firefox only if it was found), Outlook, OneNote, Teams, Webex, Zoom, plus Cisco Secure Client on laptops. Pass / Fail: ____
+- [ ] **After signing back in, the taskbar shows only the listed apps, in the listed order:** File Explorer (left-most pin), browser, NaviGator Chat (directly right of the browser), Copilot, Outlook, OneNote, Teams, Webex, Zoom, plus Cisco Secure Client on laptops. Pass / Fail: ____
 - [ ] Each pinned icon opens the right app. Check NaviGator Chat in particular: it should open the app made by the chosen browser.
 - [ ] The user can **pin their own** extra apps
 - [ ] **Unpinning:** unpin one of the script's apps, sign out and back in. On 25H2+ it should stay unpinned. On older versions it comes back. Result: ____

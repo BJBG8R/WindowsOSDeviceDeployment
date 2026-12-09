@@ -661,6 +661,16 @@ function Install-NaviGatorChatWebApp {
         '2' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike '????????-????-????-????-????????????' }
         '3' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdNotLike 'Chrome._crx_*' }
     }
+
+    # Pins appear in the order they were added, which would put NaviGator Chat
+    # after Copilot. Move it to sit right after the browser instead.
+    $pins = $script:TaskbarPins
+    $nav  = $pins | Where-Object { $_.Name -like '*NaviGator Chat*' } | Select-Object -Last 1
+    $web  = $pins | Where-Object { $_.Name -like "*$($Browser.StartName)*" } | Select-Object -First 1
+    if ($nav -and $web) {
+        [void]$pins.Remove($nav)
+        $pins.Insert($pins.IndexOf($web) + 1, $nav)
+    }
 }
 
 function Test-WebexInstalled {
