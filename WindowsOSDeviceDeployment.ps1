@@ -439,13 +439,20 @@ function Close-Browser {
        what is still running afterwards (for example background apps). #>
     param(
         [Parameter(Mandatory)][hashtable]$Browser,
-        [string]$Reason = 'to add the NUO folder'
+        [string]$Reason = 'to add the NUO folder',
+        # Close straight away instead of waiting for the tech to press Enter.
+        [switch]$NoPrompt
     )
 
     if (-not (Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue)) { return }
 
-    Write-Status "$($Browser.Name) must close $Reason." Action
-    Pause-Script "Press Enter to close $($Browser.Name) and continue..."
+    if ($NoPrompt) {
+        Write-Status "Closing $($Browser.Name)..."
+    }
+    else {
+        Write-Status "$($Browser.Name) must close $Reason." Action
+        Pause-Script "Press Enter to close $($Browser.Name) and continue..."
+    }
 
     # Each call closes one window, so repeat until none are left.
     $deadline = (Get-Date).AddSeconds(20)
@@ -744,6 +751,9 @@ function Install-NaviGatorChatWebApp {
         [void]$pins.Remove($nav)
         $pins.Insert($pins.IndexOf($web) + 1, $nav)
     }
+
+    # Done with the browser: close it (and the NaviGator Chat window with it).
+    Close-Browser -Browser $Browser -NoPrompt
 }
 
 function Test-WebexInstalled {
@@ -1067,25 +1077,30 @@ negotiate security layer:i:1
 else {
     Add-TaskbarPin -AppName 'Cisco Secure Client'
 
-    do { $desktopName = (Read-Host "Enter the user's Warrington-managed desktop computer name").Trim() } while (-not $desktopName)
+    if (Read-YesNo 'Does the user have a Warrington-managed desktop computer to connect to?') {
+        do { $desktopName = (Read-Host "Enter the user's Warrington-managed desktop computer name").Trim() } while (-not $desktopName)
 
-    # Accept either 'NAME' or the full 'NAME.ad.ufl.edu'.
-    $desktopHost = $desktopName
-    if ($desktopHost -notlike '*.*') { $desktopHost = "$desktopHost.$($Config.DnsSuffix)" }
+        # Accept either 'NAME' or the full 'NAME.ad.ufl.edu'.
+        $desktopHost = $desktopName
+        if ($desktopHost -notlike '*.*') { $desktopHost = "$desktopHost.$($Config.DnsSuffix)" }
 
-    # Save the connection on the user's desktop (follows OneDrive redirection).
-    $userDesktop = [Environment]::GetFolderPath('Desktop')
-    $rdpPath     = Join-Path $userDesktop "Remote Desktop - $desktopName.rdp"
-    @"
+        # Save the connection on the user's desktop (follows OneDrive redirection).
+        $userDesktop = [Environment]::GetFolderPath('Desktop')
+        $rdpPath     = Join-Path $userDesktop "Remote Desktop - $desktopName.rdp"
+        @"
 full address:s:$desktopHost
 username:s:$($Config.DomainPrefix)\$userGatorlink
 prompt for credentials:i:1
 "@ | Set-Content -Path $rdpPath -Encoding ASCII
-    Write-Status "Remote Desktop shortcut saved to the desktop: $rdpPath" Ok
+        Write-Status "Remote Desktop shortcut saved to the desktop: $rdpPath" Ok
 
-    Start-Process -FilePath mstsc.exe -ArgumentList "`"$rdpPath`""
-    Write-Status 'Remote Desktop Connection launched.' Ok
-    Pause-Script 'Press Enter after the Remote Desktop window opens...'
+        Start-Process -FilePath mstsc.exe -ArgumentList "`"$rdpPath`""
+        Write-Status 'Remote Desktop Connection launched.' Ok
+        Pause-Script 'Press Enter after verifying the RDP connection...'
+    }
+    else {
+        Write-Status 'No desktop computer; skipping the Remote Desktop shortcut.' Skip
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -1104,7 +1119,8 @@ Invoke-OptionalStep 'Applying the taskbar layout' {
 
 Write-Step 12 'Biometric Sign-In'
 
-if (Read-YesNo 'Would the user like facial or fingerprint recognition?') {
+$biometric = Read-YesNo 'Would the user like facial or fingerprint recognition?'
+if ($biometric) {
     Start-Process 'ms-settings:signinoptions'
     Write-Status 'Sign-in options opened.' Ok
 }
@@ -1121,10 +1137,14 @@ Write-Host ('=' * 44) -ForegroundColor Green
 Write-Host '   Device Deployment Complete!' -ForegroundColor Green
 Write-Host ('=' * 44) -ForegroundColor Green
 Write-Host ''
-Write-Status 'The user must sign out and back in for the taskbar pins to appear.' Action
-if (Read-YesNo 'Sign out now? Finish any open setup (such as face or fingerprint) first.') {
-    shutdown.exe /l
+# The user is always signed out, so the taskbar pins appear at the next sign-in.
+Write-Status 'The user will now be signed out. The taskbar pins appear when they sign back in.' Action
+if ($biometric) {
+    # Give the user time to finish face or fingerprint setup first.
+    Pause-Script 'Press Enter after face or fingerprint setup is finished to sign out...'
 }
 else {
-    Read-Host 'Deployment finished. Press Enter to close this window' | Out-Null
+    Write-Status 'Signing out in 10 seconds...'
+    Start-Sleep -Seconds 10
 }
+shutdown.exe /l

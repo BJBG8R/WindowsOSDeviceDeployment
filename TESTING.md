@@ -24,6 +24,8 @@ Do at least these three runs so every browser and both device types are covered 
 
 ## Starting the script
 
+- [ ] **Launcher:** double-click **Run DMBTC Deployment.cmd** on the share (test once through `T:\` and once through `\\ad.ufl.edu\...`). Click **Yes** at the administrator prompt; the script starts in a new window without a security prompt. It runs as the **signed-in user**, not the tech's account.
+- [ ] **Launcher, prompt cancelled:** clicking **No** shows *Could not start the deployment script* and waits for Enter
 - [ ] Open **Windows PowerShell 5.1** as administrator, run the script by its full network path, and confirm it shows *Relaunching in PowerShell 7...* and continues in the same window
 - [ ] Run once from **PowerShell 7** as administrator; it starts without relaunching
 - [ ] Run once from a **non-administrator** window; it refuses to start with an administrator error
@@ -87,6 +89,7 @@ Do at least these three runs so every browser and both device types are covered 
 
 - [ ] **Chrome:** *Google Chrome will install NaviGator Chat automatically* appears, Chrome opens, and **without any action by the tech**, *'NaviGator Chat ...' will be pinned* appears within about 2 minutes. `chrome://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu under **Chrome Apps**.
 - [ ] **Edge:** *Microsoft Edge will install NaviGator Chat automatically* appears, Edge opens, and **without any action by the tech**, *'NaviGator Chat' will be pinned* appears within about 2 minutes. `edge://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu.
+- [ ] **All browsers:** after NaviGator Chat is pinned (or the pin warning appears), *Closing <browser>...* appears and the browser and NaviGator Chat windows close
 - [ ] **Firefox:** the site opens with steps to install it from the web apps button in the address bar. After installing, *'NaviGator Chat ...' will be pinned* appears, or a yellow warning to pin it by hand. Note which: ____ . Also note whether Firefox offered its own pin prompt: ____
 - [ ] **Firefox older than 143:** a warning says to update Firefox before installing
 
@@ -113,8 +116,11 @@ Do at least these three runs so every browser and both device types are covered 
 
 **Laptop**
 - [ ] Cisco Secure Client shows *will be pinned*
+- [ ] *Does the user have a Warrington-managed desktop computer to connect to?* appears
+- [ ] **N:** *No desktop computer; skipping the Remote Desktop shortcut* appears, no computer name is asked for, no `.rdp` file is created, and Remote Desktop Connection does not open
+- [ ] **Y:** the computer name is asked for, and the checks below apply
 - [ ] **Remote Desktop - &lt;desktop name&gt;.rdp** appears on the user's desktop (including a OneDrive-synced desktop)
-- [ ] Remote Desktop Connection opens pointing to `<desktop name>.ad.ufl.edu` with `UFAD\<user>`
+- [ ] Remote Desktop Connection opens pointing to `<desktop name>.ad.ufl.edu` with `UFAD\<user>`, and the script waits with *Press Enter after verifying the RDP connection*
 - [ ] Double-clicking the desktop shortcut later connects to the desktop (on campus or over Cisco Secure Client VPN)
 - [ ] Entering the full name (`<desktop name>.ad.ufl.edu`) also works, without `.ad.ufl.edu` being added twice
 
@@ -126,13 +132,13 @@ Do at least these three runs so every browser and both device types are covered 
 
 ## Step 12: Biometric sign-in
 
-- [ ] **Y:** Settings opens at **Sign-in options**
-- [ ] **N:** *Skipping biometric setup* appears
+- [ ] **Y:** Settings opens at **Sign-in options**. At the end, the script waits with *Press Enter after face or fingerprint setup is finished to sign out*, then signs the user out.
+- [ ] **N:** *Skipping biometric setup* appears. At the end, *Signing out in 10 seconds* appears and the user is signed out with no further prompt.
 
 ## Finish and sign-in
 
-- [ ] *Device Deployment Complete!* appears, followed by the sign-out reminder
-- [ ] **Sign out now? Y:** the user is signed out. **N:** the window waits for Enter.
+- [ ] *Device Deployment Complete!* appears, followed by *The user will now be signed out*
+- [ ] The user is signed out in both cases (biometric **Y** or **N**); there is no option to stay signed in
 - [ ] **After signing back in, the taskbar shows only the listed apps, in the listed order:** File Explorer (left-most pin), browser, NaviGator Chat (directly right of the browser), Copilot, Outlook, OneNote, Teams, Webex, Zoom, plus Cisco Secure Client on laptops. Pass / Fail: ____
 - [ ] Each pinned icon opens the right app. Check NaviGator Chat in particular: it should open the app made by the chosen browser.
 - [ ] The user can **pin their own** extra apps
