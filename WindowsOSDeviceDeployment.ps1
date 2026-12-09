@@ -582,6 +582,15 @@ function Set-DefaultBrowser {
     Start-Process (Get-DefaultAppsUri $Browser)
     Write-Host "`nACTION REQUIRED: Click 'Set default' for $($Browser.Name)." -ForegroundColor Yellow
     Pause-Script "Press Enter after clicking 'Set default' for $($Browser.Name)..."
+
+    # Close the Settings window if it is still open (Settings runs as SystemSettings.exe).
+    $settings = @(Get-Process -Name SystemSettings -ErrorAction SilentlyContinue)
+    if ($settings) {
+        $settings | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $null = $_.CloseMainWindow() }
+        Start-Sleep -Seconds 2
+        Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Write-Status 'Closed Settings.' Ok
+    }
 }
 
 function Start-CopilotDownload {

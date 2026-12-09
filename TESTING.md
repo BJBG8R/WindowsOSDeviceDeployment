@@ -41,6 +41,7 @@ Do at least these three runs so every browser and both device types are covered 
 
 - [ ] An invalid answer (for example `4`) asks again
 - [ ] **Chrome / Firefox:** Settings opens on the **chosen browser's own** Default Apps page, not the general list, and **Set default** works
+- [ ] **Chrome / Firefox:** after pressing Enter, the Settings window closes and *Closed Settings* appears (also test once after closing Settings yourself first: the script continues without an error)
 - [ ] **Edge:** Settings does **not** open; *Microsoft Edge is already the default browser; skipping Default Apps* appears
 - [ ] *'<browser>' will be pinned to the taskbar* appears
 - [ ] **Chrome:** Chrome opens. Note whether it lands on the sync sign-in page or a blank tab: ____
