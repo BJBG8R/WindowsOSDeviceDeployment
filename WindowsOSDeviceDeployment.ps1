@@ -850,6 +850,46 @@ function Wait-SoftwareCenterInstall {
     finally { Write-Host '' }
 }
 
+function Set-LidCloseDoNothingPluggedIn {
+    <# Control Panel > Hardware and Sound > Power Options > System Settings:
+       "When I close the lid" / "Plugged in" = Do nothing. Set in every power
+       plan, so it still applies if the plan is changed later. Battery is left
+       as it is. #>
+    $lidGroup  = '4f971e89-eebd-4455-a8de-9e59040e7347'   # Power buttons and lid
+    $lidAction = '5ca83367-6e45-459f-a27b-476b1d01c936'   # Lid close action (0 = Do nothing)
+
+    try {
+        $plans = @(powercfg.exe /list | Select-String -Pattern '([0-9a-f-]{36})' |
+            ForEach-Object { $_.Matches[0].Value })
+        if (-not $plans) { throw 'No power plans were found.' }
+
+        foreach ($plan in $plans) {
+            powercfg.exe /setacvalueindex $plan $lidGroup $lidAction 0 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "powercfg could not change plan $plan." }
+        }
+        powercfg.exe /setactive SCHEME_CURRENT | Out-Null   # apply to the active plan now
+
+        # Read it back from the active plan to confirm.
+        $current = powercfg.exe /query SCHEME_CURRENT $lidGroup $lidAction |
+            Select-String 'Current AC Power Setting Index:\s*0x([0-9a-f]+)'
+        if (-not $current -or [Convert]::ToInt32($current.Matches[0].Groups[1].Value, 16) -ne 0) {
+            throw 'The setting did not take effect.'
+        }
+
+        # A Group Policy value for this setting overrides the power plan.
+        $policy = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings\$lidAction" `
+            -Name ACSettingIndex -ErrorAction SilentlyContinue).ACSettingIndex
+        if ($null -ne $policy -and $policy -ne 0) {
+            throw 'Group Policy controls this setting on this computer, so it cannot be changed here.'
+        }
+        Write-Status 'Closing the lid while plugged in will now do nothing (laptop stays on when docked).' Ok
+    }
+    catch {
+        Write-Warning "Could not change the lid-close setting: $($_.Exception.Message)"
+        Write-Status 'Set it by hand: Control Panel > Hardware and Sound > Power Options > Choose what closing the lid does > Plugged in: Do nothing.' Action
+    }
+}
+
 function Add-RemoteDesktopUser {
     param([Parameter(Mandatory)][string]$Username)
     $member = "$($Config.DomainPrefix)\$Username"
@@ -1149,6 +1189,15 @@ prompt for credentials:i:1
     }
     else {
         Write-Status 'No desktop computer; skipping the Remote Desktop shortcut.' Skip
+    }
+
+    # Docking: let the laptop keep running with its lid closed while plugged in.
+    if ((Read-YesNo 'Will the user connect this laptop to a docking monitor or docking station?') -and
+        (Read-YesNo 'Would the user like to keep the laptop closed while it is docked?')) {
+        Set-LidCloseDoNothingPluggedIn
+    }
+    else {
+        Write-Status 'Leaving the lid-close setting unchanged.' Skip
     }
 }
 

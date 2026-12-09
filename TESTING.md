@@ -125,6 +125,15 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] Double-clicking the desktop shortcut later connects to the desktop (on campus or over Cisco Secure Client VPN)
 - [ ] Entering the full name (`<desktop name>.ad.ufl.edu`) also works, without `.ad.ufl.edu` being added twice
 
+**Laptop docking** (asked after the Remote Desktop questions, whether or not the user has a desktop)
+- [ ] *Will the user connect this laptop to a docking monitor or docking station?* appears
+- [ ] **N:** the second question is not asked, *Leaving the lid-close setting unchanged* appears, and the script moves to Step 11
+- [ ] **Y:** *Would the user like to keep the laptop closed while it is docked?* appears. **N:** *Leaving the lid-close setting unchanged* appears.
+- [ ] **Y, Y:** *Closing the lid while plugged in will now do nothing* appears. In **Control Panel > Hardware and Sound > Power Options > Choose what closing the lid does**, **When I close the lid / Plugged in** is **Do nothing**, and **On battery** is unchanged.
+- [ ] **Y, Y:** with the laptop docked and plugged in, closing the lid keeps it running on the external monitor
+- [ ] **Y, Y:** switch to another power plan (if the device has more than one, such as **Warrington Default**): the lid setting is **Do nothing** there too
+- [ ] If a warning says Group Policy controls the setting, note it: ____
+
 ## Step 11: Taskbar pins
 
 - [ ] *Taskbar layout saved to ...\NUO\TaskbarLayout.xml* appears, listing every app from the earlier steps
@@ -175,6 +184,10 @@ Remove-Item "$env:LOCALAPPDATA\NUO\TaskbarLayout.xml" -ErrorAction SilentlyConti
 # Remote Desktop (desktop runs): turn off and remove the test accounts
 Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 1
 Remove-LocalGroupMember -SID 'S-1-5-32-555' -Member 'UFAD\<user>', 'UFAD\<tech>', 'UFAD\adm-<tech>' -ErrorAction SilentlyContinue
+
+# Lid close when plugged in (laptop runs): back to Sleep (1) in every power plan
+powercfg /list | Select-String '([0-9a-f-]{36})' | ForEach-Object { powercfg /setacvalueindex $_.Matches[0].Value SUB_BUTTONS LIDACTION 1 }
+powercfg /setactive SCHEME_CURRENT
 ```
 
 Then, by hand:
