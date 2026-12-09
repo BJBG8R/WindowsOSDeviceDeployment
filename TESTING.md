@@ -69,9 +69,9 @@ Do at least these three runs so every browser and both device types are covered 
 
 **Firefox**
 - [ ] The Firefox **Library** window opens. Test once with Firefox **closed** and once with it **open**.
-- [ ] The import instructions and the file path appear, and the path is on the clipboard
+- [ ] The import instructions appear with a **local** path (`%TEMP%\Firefox NUO Bookmarks.html`), and that path is on the clipboard. Pasting it into the **File name** box (not the address bar) and clicking **Open** works.
 - [ ] **Import and Backup > Import Bookmarks from HTML...** with the pasted path imports the NUO folder to **Bookmarks Menu > NUO** with all 8 links
-- [ ] After dragging NUO onto **Bookmarks Toolbar**, it is under **All Bookmarks > Bookmarks Toolbar**, nothing is left behind in **Bookmarks Menu**, and NUO shows on the toolbar
+- [ ] After dragging NUO onto **Bookmarks Toolbar**, it is under **All Bookmarks > Bookmarks Toolbar**, nothing is left behind in **Bookmarks Menu**, and NUO shows on the toolbar. After pressing Enter, the local copy in `%TEMP%` is deleted.
 - [ ] *Firefox bookmarks toolbar set to Always show* appears. The script asks to close Firefox, then restarts it (*Firefox restarted*). After the restart, the bookmarks toolbar shows on every page, and **View > Toolbars > Bookmarks Toolbar** has **Always Show** selected. `about:policies` lists **DisplayBookmarksToolbar**.
 - [ ] **When the share can't be reached** (disconnect from the network or VPN, or temporarily point `FirefoxBookmarksFile` at a path that doesn't exist): a warning appears, followed by the manual list of 8 bookmarks
 

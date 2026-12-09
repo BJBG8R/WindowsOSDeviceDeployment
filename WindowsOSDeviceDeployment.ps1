@@ -945,14 +945,24 @@ if (Read-YesNo 'Would you like to add NUO bookmarks to the browser?') {
         }
 
         if (Test-Path -LiteralPath $importFile) {
-            Set-Clipboard -Value $importFile
+            # Copy the file to this computer first, so the import doesn't depend on
+            # the file window browsing the network share.
+            $localImport = Join-Path $env:TEMP 'Firefox NUO Bookmarks.html'
+            try   { Copy-Item -LiteralPath $importFile -Destination $localImport -Force }
+            catch { $localImport = $importFile }   # use the share path if the copy fails
+            Set-Clipboard -Value $localImport
+
             # A Library import always lands under Bookmarks Menu, so the file holds
             # NUO at its top level and the tech drags it onto the toolbar.
             Write-Status 'In the Library window, choose Import and Backup > Import Bookmarks from HTML...' Action
-            Write-Status 'Select this file (its path is on the clipboard; paste it into the File name box):' Action
-            Write-Host "  $importFile" -ForegroundColor White
+            Write-Status 'In the file window, click the File name box at the BOTTOM (not the address bar at the top),' Action
+            Write-Status 'press Ctrl+V to paste this path (already on the clipboard), then click Open:' Action
+            Write-Host "  $localImport" -ForegroundColor White
             Write-Status 'Then, in the navigation pane, expand Bookmarks Menu, then drag NUO folder onto Bookmarks Toolbar.' Action
             Pause-Script 'Press Enter after NUO is under All Bookmarks > Bookmarks Toolbar...'
+            if ($localImport -ne $importFile) {
+                Remove-Item -LiteralPath $localImport -Force -ErrorAction SilentlyContinue
+            }
         }
         else {
             # Fallback: the file share is unavailable, so list the bookmarks to add by hand.
