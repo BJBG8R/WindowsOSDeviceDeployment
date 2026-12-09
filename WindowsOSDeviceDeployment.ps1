@@ -229,7 +229,7 @@ function Add-TaskbarPin {
         # Optional filters on the app's ID, to pick the right app when names
         # are ambiguous (e.g. new vs classic Outlook).
         [string]$AppIdLike = '*',
-        [string]$AppIdNotLike,
+        [string[]]$AppIdNotLike,
         [int]$Retries = 3
     )
 
@@ -237,7 +237,8 @@ function Add-TaskbarPin {
     try {
         for ($attempt = 1; $attempt -le $Retries; $attempt++) {
             $apps = @(Get-StartApps | Where-Object {
-                $_.AppID -like $AppIdLike -and -not ($AppIdNotLike -and $_.AppID -like $AppIdNotLike)
+                $id = $_.AppID
+                $id -like $AppIdLike -and -not ($AppIdNotLike | Where-Object { $id -like $_ })
             })
             $match = $null
             foreach ($n in $AppName) {
@@ -271,6 +272,9 @@ function Add-TaskbarPin {
             if ($attempt -lt $Retries) { Start-Sleep -Seconds 3 }
         }
         Write-Warning "Could not find '$label' in the Start menu. Pin it manually after sign-in."
+        # Show same-named apps that the ID filter ruled out, to help troubleshoot.
+        $others = @(Get-StartApps | Where-Object { $n = $_.Name; $AppName | Where-Object { $n -like "*$_*" } })
+        foreach ($o in $others) { Write-Status "  Found, but not used: $($o.Name) [$($o.AppID)]" }
     }
     catch {
         Write-Warning "Could not prepare the '$label' pin: $($_.Exception.Message)"
@@ -713,7 +717,7 @@ function Install-NaviGatorChatWebApp {
             # for it to appear. If the policy can't be set, the tech installs it.
             Start-Process -FilePath $path -ArgumentList $url
             if (Set-WebAppInstallPolicy -Browser $Browser -Url $url -Name 'NaviGator Chat') {
-                Write-Status "Waiting for $($Browser.Name) to install NaviGator Chat (up to 2 minutes)..."
+                Write-Status "Waiting for $($Browser.Name) to install NaviGator Chat (up to 3 minutes)..."
             }
             else {
                 Write-Status "In $($Browser.Name), on the NaviGator Chat page:" Action
@@ -746,9 +750,10 @@ function Install-NaviGatorChatWebApp {
     # Apps) have a plain GUID as their ID. Edge web apps are registered as
     # packaged apps, with IDs like 'chat.ai.it.ufl.edu-...!App'.
     switch ($BrowserChoice) {
-        '1' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike 'Chrome._crx_*' -Retries 40 }
+        '1' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike 'Chrome._crx_*' -Retries 60 }
         '2' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike '????????-????-????-????-????????????' }
-        '3' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike '*!*' -Retries 40 }
+        # Edge: any copy not made by Chrome or Firefox (packaged '...!App' or other IDs).
+        '3' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdNotLike 'Chrome._crx_*', '????????-????-????-????-????????????' -Retries 60 }
     }
 
     # Pins appear in the order they were added, which would put NaviGator Chat
@@ -1103,9 +1108,18 @@ prompt for credentials:i:1
 "@ | Set-Content -Path $rdpPath -Encoding ASCII
         Write-Status "Remote Desktop shortcut saved to the desktop: $rdpPath" Ok
 
-        Start-Process -FilePath mstsc.exe -ArgumentList "`"$rdpPath`""
+        $rdp = Start-Process -FilePath mstsc.exe -ArgumentList "`"$rdpPath`"" -PassThru
         Write-Status 'Remote Desktop Connection launched.' Ok
         Pause-Script 'Press Enter after verifying the RDP connection...'
+
+        # Close Remote Desktop if it is still open. A connected session would
+        # ask "disconnect?" on a normal close, so anything left is ended by force
+        # (this disconnects the session; it does not sign the user out of the desktop).
+        if (-not $rdp.HasExited) {
+            $null = $rdp.CloseMainWindow()
+            if (-not $rdp.WaitForExit(3000)) { Stop-Process -Id $rdp.Id -Force -ErrorAction SilentlyContinue }
+            Write-Status 'Closed Remote Desktop Connection.' Ok
+        }
     }
     else {
         Write-Status 'No desktop computer; skipping the Remote Desktop shortcut.' Skip

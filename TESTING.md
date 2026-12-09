@@ -88,8 +88,8 @@ Do at least these three runs so every browser and both device types are covered 
 
 ## Step 5: NaviGator Chat
 
-- [ ] **Chrome:** *Google Chrome will install NaviGator Chat automatically* appears, Chrome opens, and **without any action by the tech**, *'NaviGator Chat ...' will be pinned* appears within about 2 minutes. `chrome://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu under **Chrome Apps**.
-- [ ] **Edge:** *Microsoft Edge will install NaviGator Chat automatically* appears, Edge opens, and **without any action by the tech**, *'NaviGator Chat' will be pinned* appears within about 2 minutes. `edge://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu.
+- [ ] **Chrome:** *Google Chrome will install NaviGator Chat automatically* appears, Chrome opens, and **without any action by the tech**, *'NaviGator Chat ...' will be pinned* appears within about 3 minutes. `chrome://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu under **Chrome Apps**.
+- [ ] **Edge:** *Microsoft Edge will install NaviGator Chat automatically* appears, Edge opens, and **without any action by the tech**, *'NaviGator Chat' will be pinned* appears within about 3 minutes. `edge://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu. **If the pin warning appears,** write down the *Found, but not used* lines (if any) and whether `edge://apps` lists NaviGator Chat: ____
 - [ ] **All browsers:** after NaviGator Chat is pinned (or the pin warning appears), *Closing <browser>...* appears and the browser and NaviGator Chat windows close
 - [ ] **Firefox:** the site opens with steps to install it from the web apps button in the address bar. After installing, *'NaviGator Chat ...' will be pinned* appears, or a yellow warning to pin it by hand. Note which: ____ . Also note whether Firefox offered its own pin prompt: ____
 - [ ] **Firefox older than 143:** a warning says to update Firefox before installing
@@ -121,7 +121,7 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] **N:** *No desktop computer; skipping the Remote Desktop shortcut* appears, no computer name is asked for, no `.rdp` file is created, and Remote Desktop Connection does not open
 - [ ] **Y:** the computer name is asked for, and the checks below apply
 - [ ] **Remote Desktop - &lt;desktop name&gt;.rdp** appears on the user's desktop (including a OneDrive-synced desktop)
-- [ ] Remote Desktop Connection opens pointing to `<desktop name>.ad.ufl.edu` with `UFAD\<user>`, and the script waits with *Press Enter after verifying the RDP connection*
+- [ ] Remote Desktop Connection opens pointing to `<desktop name>.ad.ufl.edu` with `UFAD\<user>`, and the script waits with *Press Enter after verifying the RDP connection*. After pressing Enter, Remote Desktop closes (also when connected) and *Closed Remote Desktop Connection* appears. If you closed it yourself first, the script just continues.
 - [ ] Double-clicking the desktop shortcut later connects to the desktop (on campus or over Cisco Secure Client VPN)
 - [ ] Entering the full name (`<desktop name>.ad.ufl.edu`) also works, without `.ad.ufl.edu` being added twice
 
