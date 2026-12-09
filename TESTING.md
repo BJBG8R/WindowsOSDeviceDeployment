@@ -38,7 +38,8 @@ Do at least these three runs so every browser and both device types are covered 
 ## Step 2: Browser setup
 
 - [ ] An invalid answer (for example `4`) asks again
-- [ ] Settings opens on the **chosen browser's own** Default Apps page, not the general list, and **Set default** works
+- [ ] **Chrome / Firefox:** Settings opens on the **chosen browser's own** Default Apps page, not the general list, and **Set default** works
+- [ ] **Edge:** Settings does **not** open; *Microsoft Edge is already the default browser; skipping Default Apps* appears
 - [ ] *'<browser>' will be pinned to the taskbar* appears
 - [ ] **Chrome:** Chrome opens. Note whether it lands on the sync sign-in page or a blank tab: ____
 - [ ] **Firefox:** Firefox opens on **Settings > Sync**
@@ -57,7 +58,7 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] *8 NUO bookmark(s) added* appears
 - [ ] **New profile with no bookmarks:** *has no bookmarks yet; creating its bookmarks file* appears, and the bookmarks still show up
 - [ ] Reopen the browser: the **NUO** folder is on the bookmarks/favorites bar with all 8 links, and the links work
-- [ ] *bookmarks bar set to Always show* appears. In the browser, right-click the bar: **Show bookmarks bar** (Chrome) / **Show favorites bar > Always** (Edge) is selected.
+- [ ] *bookmarks bar set to Always show* appears. In the browser, right-click the bar: **Show bookmarks bar** (Chrome) / **Show favorites bar > Always** (Edge) is selected, not **Only on new tabs**.
 - [ ] **With sync signed in:** after a few minutes, the NUO folder and the bar setting are still there
 - [ ] `Bookmarks.nuo-backup` exists in the profile folder
 - [ ] **No duplicates when run again:** rerun the script (or just this step) and confirm *0 NUO bookmark(s) added* and still 8 links
@@ -85,7 +86,7 @@ Do at least these three runs so every browser and both device types are covered 
 ## Step 5: NaviGator Chat
 
 - [ ] **Chrome:** the site opens and the menu instructions appear. After **Install page as app**, *'NaviGator Chat ...' will be pinned* appears.
-- [ ] **Edge:** the install prompt appears and the app installs. The script must **not** hang waiting for Edge to close. Confirm `--install-app` actually installs the app.
+- [ ] **Edge:** the site opens with the menu steps (**... > Apps > Install this site as an app**). After installing, *'NaviGator Chat ...' will be pinned* appears.
 - [ ] **Firefox:** the site opens with steps to install it from the web apps button in the address bar. After installing, *'NaviGator Chat ...' will be pinned* appears, or a yellow warning to pin it by hand. Note which: ____ . Also note whether Firefox offered its own pin prompt: ____
 - [ ] **Firefox older than 143:** a warning says to update Firefox before installing
 

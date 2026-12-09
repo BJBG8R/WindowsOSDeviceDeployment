@@ -415,7 +415,8 @@ function Add-NuoBookmarksToChromium {
     Write-JsonNoBom -Path $bookmarksFile -Object $json
     Write-Status "$added NUO bookmark(s) added to $($Browser.Name)." Ok
 
-    # Bookmarks bar > Always show (the 'Show bookmarks bar' setting).
+    # Bookmarks bar > Always show (the 'Show bookmarks bar' setting). Edge also
+    # has 'Only on new tabs' (show_only_on_ntp), which must be off for Always.
     if (Test-Path $preferencesFile) {
         $prefs = Get-Content $preferencesFile -Raw | ConvertFrom-Json
     }
@@ -426,6 +427,7 @@ function Add-NuoBookmarksToChromium {
         $prefs | Add-Member -NotePropertyName bookmark_bar -NotePropertyValue ([PSCustomObject]@{}) -Force
     }
     $prefs.bookmark_bar | Add-Member -NotePropertyName show_on_all_tabs -NotePropertyValue $true -Force
+    $prefs.bookmark_bar | Add-Member -NotePropertyName show_only_on_ntp -NotePropertyValue $false -Force
     Write-JsonNoBom -Path $preferencesFile -Object $prefs
     Write-Status "$($Browser.Name) bookmarks bar set to Always show." Ok
 }
@@ -645,21 +647,24 @@ function Install-NaviGatorChatWebApp {
             Pause-Script 'Press Enter after NaviGator Chat is installed...'
         }
         '3' {
-            # No -Wait: Edge keeps running after the install, so waiting on it
-            # would hang the script until Edge was closed.
-            Start-Process -FilePath $path -ArgumentList "--install-app=$url"
-            Write-Status 'Confirm the install prompt in Edge if one appears.' Action
+            # Edge has no reliable command-line install, so the tech installs it
+            # from the menu, as with Chrome.
+            Start-Process -FilePath $path -ArgumentList $url
+            Write-Status 'In Edge, on the NaviGator Chat page:' Action
+            Write-Host '  1. Open the menu (...) > Apps > Install this site as an app.' -ForegroundColor White
+            Write-Host '  2. Click Install. If Edge offers to pin the app to the taskbar, you can skip it (the script pins it).' -ForegroundColor White
             Pause-Script 'Press Enter after NaviGator Chat is installed...'
         }
     }
 
     # Pick the app made by the chosen browser: Chrome web apps have IDs that
     # start with 'Chrome._crx_'. Firefox web apps (Start menu > Firefox Web
-    # Apps) have a plain GUID as their ID.
+    # Apps) have a plain GUID as their ID. Edge web apps are registered as
+    # packaged apps, with IDs like 'chat.ai.it.ufl.edu-...!App'.
     switch ($BrowserChoice) {
         '1' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike 'Chrome._crx_*' }
         '2' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike '????????-????-????-????-????????????' }
-        '3' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdNotLike 'Chrome._crx_*' }
+        '3' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike '*!*' }
     }
 
     # Pins appear in the order they were added, which would put NaviGator Chat
@@ -797,7 +802,13 @@ Write-Step 2 'Browser Setup'
 $browserChoice = Read-Choice "What is the user's preferred browser? (1=Google Chrome, 2=Firefox, 3=Edge)" $Browsers.Keys
 $browser       = $Browsers[$browserChoice]
 
-Set-DefaultBrowser -Browser $browser
+# Edge is already the default browser on these devices.
+if ($browserChoice -eq '3') {
+    Write-Status 'Microsoft Edge is already the default browser; skipping Default Apps.' Skip
+}
+else {
+    Set-DefaultBrowser -Browser $browser
+}
 
 Add-TaskbarPin -AppName $browser.StartName
 
