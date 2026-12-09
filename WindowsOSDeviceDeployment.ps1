@@ -632,9 +632,17 @@ function Install-NaviGatorChatWebApp {
             Pause-Script 'Press Enter after NaviGator Chat is installed...'
         }
         '2' {
+            # Firefox 143+ on Windows can install a site as a web app, but only
+            # from its address bar, so the tech installs it by hand.
+            $major = (Get-Item -LiteralPath $path).VersionInfo.FileMajorPart
+            if ($major -and $major -lt 143) {
+                Write-Warning "Firefox $major is too old for web apps (needs 143 or later). Update it in Help > About Firefox, then install NaviGator Chat."
+            }
             Start-Process -FilePath $path -ArgumentList $url
-            Write-Warning 'Firefox does not support command-line web-app installation.'
-            Write-Status 'Install the site as an app manually from the Firefox menu if needed.' Action
+            Write-Status 'In Firefox, on the NaviGator Chat page:' Action
+            Write-Host '  1. Click the web apps button at the right end of the address bar.' -ForegroundColor White
+            Write-Host '  2. If Firefox offers to pin the app to the taskbar, accept it (the script also pins it).' -ForegroundColor White
+            Pause-Script 'Press Enter after NaviGator Chat is installed...'
         }
         '3' {
             # No -Wait: Edge keeps running after the install, so waiting on it
@@ -646,9 +654,11 @@ function Install-NaviGatorChatWebApp {
     }
 
     # Pick the app made by the chosen browser: Chrome web apps have IDs that
-    # start with 'Chrome._crx_'. Firefox cannot install it, so nothing to pin.
+    # start with 'Chrome._crx_'. Firefox web apps (Start menu > Firefox Web
+    # Apps) have a plain GUID as their ID.
     switch ($BrowserChoice) {
         '1' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike 'Chrome._crx_*' }
+        '2' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike '????????-????-????-????-????????????' }
         '3' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdNotLike 'Chrome._crx_*' }
     }
 }
@@ -828,7 +838,7 @@ if (Read-YesNo 'Would you like to add NUO bookmarks to the browser?') {
             Write-Status 'In the Library window, choose Import and Backup > Import Bookmarks from HTML...' Action
             Write-Status 'Select this file (its path is on the clipboard; paste it into the File name box):' Action
             Write-Host "  $importFile" -ForegroundColor White
-            Write-Status 'Then, in the navigation pane, drag Bookmarks Menu > NUO onto Bookmarks Toolbar.' Action
+            Write-Status 'Then, in the navigation pane, expand Bookmarks Menu, then drag NUO folder onto Bookmarks Toolbar.' Action
             Pause-Script 'Press Enter after NUO is under All Bookmarks > Bookmarks Toolbar...'
         }
         else {

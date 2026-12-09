@@ -86,7 +86,8 @@ Do at least these three runs so every browser and both device types are covered 
 
 - [ ] **Chrome:** the site opens and the menu instructions appear. After **Install page as app**, *'NaviGator Chat ...' will be pinned* appears.
 - [ ] **Edge:** the install prompt appears and the app installs. The script must **not** hang waiting for Edge to close. Confirm `--install-app` actually installs the app.
-- [ ] **Firefox:** the site opens with the manual-install warning, and nothing is added for pinning
+- [ ] **Firefox:** the site opens with steps to install it from the web apps button in the address bar. After installing, *'NaviGator Chat ...' will be pinned* appears, or a yellow warning to pin it by hand. Note which: ____ . Also note whether Firefox offered its own pin prompt: ____
+- [ ] **Firefox older than 143:** a warning says to update Firefox before installing
 
 ## Steps 6–9: Office and meeting apps
 
@@ -131,7 +132,7 @@ Do at least these three runs so every browser and both device types are covered 
 
 - [ ] *Device Deployment Complete!* appears, followed by the sign-out reminder
 - [ ] **Sign out now? Y:** the user is signed out. **N:** the window waits for Enter.
-- [ ] **After signing back in, the taskbar shows only the listed apps, in the listed order:** File Explorer (left-most pin), browser, Copilot, NaviGator Chat (Chrome/Edge), Outlook, OneNote, Teams, Webex, Zoom, plus Cisco Secure Client on laptops. Pass / Fail: ____
+- [ ] **After signing back in, the taskbar shows only the listed apps, in the listed order:** File Explorer (left-most pin), browser, Copilot, NaviGator Chat (Firefox only if it was found), Outlook, OneNote, Teams, Webex, Zoom, plus Cisco Secure Client on laptops. Pass / Fail: ____
 - [ ] Each pinned icon opens the right app. Check NaviGator Chat in particular: it should open the app made by the chosen browser.
 - [ ] The user can **pin their own** extra apps
 - [ ] **Unpinning:** unpin one of the script's apps, sign out and back in. On 25H2+ it should stay unpinned. On older versions it comes back. Result: ____
