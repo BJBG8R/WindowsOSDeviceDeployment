@@ -90,7 +90,7 @@ Do at least these three runs so every browser and both device types are covered 
 
 - [ ] **Chrome:** *Google Chrome will install NaviGator Chat automatically* appears, Chrome opens, and **without any action by the tech**, *'NaviGator Chat ...' will be pinned* appears within about 3 minutes. `chrome://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu under **Chrome Apps**.
 - [ ] **Edge:** *Microsoft Edge will install NaviGator Chat automatically* appears, Edge opens, and **without any action by the tech**, *'NaviGator Chat' will be pinned* appears within about 3 minutes. `edge://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu. **If the pin warning appears,** write down the *Found, but not used* lines (if any) and whether `edge://apps` lists NaviGator Chat: ____
-- [ ] **All browsers:** after NaviGator Chat is pinned (or the pin warning appears), *Closing <browser>...* appears and the browser and NaviGator Chat windows close
+- [ ] **All browsers:** after NaviGator Chat is pinned (or the pin warning appears), *Closing <browser>...* appears and the browser and NaviGator Chat windows close within about 15 seconds, ending with *<browser> closed* (*Forcing <browser> to close...* may appear first). **Edge:** also test with Edge on its **Welcome to Microsoft Edge** screen; it must not hang.
 - [ ] **Firefox:** the site opens with steps to install it from the web apps button in the address bar. After installing, *'NaviGator Chat ...' will be pinned* appears, or a yellow warning to pin it by hand. Note which: ____ . Also note whether Firefox offered its own pin prompt: ____
 - [ ] **Firefox older than 143:** a warning says to update Firefox before installing
 
@@ -131,15 +131,16 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] `%LOCALAPPDATA%\NUO\TaskbarLayout.xml` exists
 - [ ] Registry key `HKCU\SOFTWARE\Policies\Microsoft\Windows\Explorer` has **StartLayoutFile** (the path above) and **LockedStartLayout** = 1
 
-## Step 12: Biometric sign-in
+## Step 12: Biometric sign-in (laptops only)
 
-- [ ] **Y:** Settings opens at **Sign-in options**. At the end, the script waits with *Press Enter after face or fingerprint setup is finished to sign out*, then signs the user out.
-- [ ] **N:** *Skipping biometric setup* appears. At the end, *Signing out in 10 seconds* appears and the user is signed out with no further prompt.
+- [ ] **Desktop:** Step 12 does not appear at all. After Step 11, *Device Deployment Complete!* appears, then *Signing out in 10 seconds*, and the user is signed out.
+- [ ] **Laptop, Y:** Settings opens at **Sign-in options**. At the end, the script waits with *Press Enter after face or fingerprint setup is finished to sign out*, then signs the user out.
+- [ ] **Laptop, N:** *Skipping biometric setup* appears. At the end, *Signing out in 10 seconds* appears and the user is signed out with no further prompt.
 
 ## Finish and sign-in
 
 - [ ] *Device Deployment Complete!* appears, followed by *The user will now be signed out*
-- [ ] The user is signed out in both cases (biometric **Y** or **N**); there is no option to stay signed in
+- [ ] The user is signed out in every case (desktop, or laptop with biometric **Y** or **N**); there is no option to stay signed in
 - [ ] **After signing back in, the taskbar shows only the listed apps, in the listed order:** File Explorer (left-most pin), browser, NaviGator Chat (directly right of the browser), Copilot, Outlook, OneNote, Teams, Webex, Zoom, plus Cisco Secure Client on laptops. Pass / Fail: ____
 - [ ] Each pinned icon opens the right app. Check NaviGator Chat in particular: it should open the app made by the chosen browser.
 - [ ] The user can **pin their own** extra apps

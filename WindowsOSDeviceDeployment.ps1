@@ -458,18 +458,34 @@ function Close-Browser {
         Pause-Script "Press Enter to close $($Browser.Name) and continue..."
     }
 
-    # Each call closes one window, so repeat until none are left.
-    $deadline = (Get-Date).AddSeconds(20)
+    # Ask each window to close (each call closes one window, so repeat), for up
+    # to 8 seconds. Some screens, such as Edge's first-run Welcome page, ignore
+    # this, so whatever is still running afterwards is closed by force.
+    $getBrowser = { @(Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue) }
+    $deadline = (Get-Date).AddSeconds(8)
     while ((Get-Date) -lt $deadline) {
-        $windows = @(Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue |
-            Where-Object { $_.MainWindowHandle -ne 0 })
+        $windows = @(& $getBrowser | Where-Object { $_.MainWindowHandle -ne 0 })
         if (-not $windows) { break }
         $windows | ForEach-Object { $null = $_.CloseMainWindow() }
         Start-Sleep -Seconds 1
     }
-    Wait-Process -Name $Browser.Process -Timeout 10 -ErrorAction SilentlyContinue
-    Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue | Stop-Process -Force
-    Wait-Process -Name $Browser.Process -Timeout 10 -ErrorAction SilentlyContinue
+
+    # Give background processes a moment to exit, then force the rest.
+    $deadline = (Get-Date).AddSeconds(3)
+    while ((& $getBrowser) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    if (& $getBrowser) {
+        Write-Status "Forcing $($Browser.Name) to close..."
+        & $getBrowser | Stop-Process -Force -ErrorAction SilentlyContinue
+        $deadline = (Get-Date).AddSeconds(5)
+        while ((& $getBrowser) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    }
+
+    if (& $getBrowser) {
+        Write-Warning "$($Browser.Name) is still running. Close it from the taskbar if it is open; the script will continue."
+    }
+    else {
+        Write-Status "$($Browser.Name) closed." Ok
+    }
 }
 
 function New-ChromiumBookmarks {
@@ -1147,18 +1163,22 @@ Invoke-OptionalStep 'Applying the taskbar layout' {
 }
 
 # ---------------------------------------------------------------------------
-# STEP 12 – BIOMETRIC SIGN-IN
+# STEP 12 – BIOMETRIC SIGN-IN (laptops only)
 # ---------------------------------------------------------------------------
 
-Write-Step 12 'Biometric Sign-In'
+# Laptops only: desktops skip this step entirely.
+$biometric = $false
+if ($deviceType -eq '2') {
+    Write-Step 12 'Biometric Sign-In'
 
-$biometric = Read-YesNo 'Would the user like facial or fingerprint recognition?'
-if ($biometric) {
-    Start-Process 'ms-settings:signinoptions'
-    Write-Status 'Sign-in options opened.' Ok
-}
-else {
-    Write-Status 'Skipping biometric setup.' Skip
+    $biometric = Read-YesNo 'Would the user like facial or fingerprint recognition?'
+    if ($biometric) {
+        Start-Process 'ms-settings:signinoptions'
+        Write-Status 'Sign-in options opened.' Ok
+    }
+    else {
+        Write-Status 'Skipping biometric setup.' Skip
+    }
 }
 
 # ---------------------------------------------------------------------------
