@@ -4,7 +4,7 @@
     NUO Device Deployment Script
 
 .DESCRIPTION
-    Configures a Windows device: clears taskbar pins, collects user info,
+    Configures a Windows device: sets the taskbar pins, collects user info,
     configures the preferred browser, adds NUO bookmarks (Chrome/Edge),
     installs Microsoft 365 Copilot, installs NaviGator Chat as a web app,
     installs Webex from Software Center, pins applications, configures Remote Desktop / laptop RDP access, and
@@ -67,6 +67,8 @@ $Config = @{
     # Same file as T:\Brian Buckley_Temp\NUO\...; the full network path is used
     # because mapped drive letters are often hidden from elevated sessions.
     WebexAppName = 'Cisco Webex - UF'   # name as listed in Software Center
+    # Taskbar layout written at the end and applied by policy at next sign-in.
+    TaskbarLayoutFile = "$env:LOCALAPPDATA\NUO\TaskbarLayout.xml"
     FirefoxBookmarksFile ='\\ad.ufl.edu\wcba\temp\Brian Buckley_Temp\NUO\Firefox NUO Bookmarks.html'
 }
 
@@ -88,28 +90,35 @@ $lad  = $env:LOCALAPPDATA
 $Browsers = @{
     '1' = @{
         Name = 'Google Chrome'; Exe = 'chrome.exe'; Process = 'chrome'
-        RegisteredApp = 'Google.Chrome'
+        StartName = 'Google Chrome'                 # name in the Start menu
+        RegisteredAppPattern = '^Google Chrome'     # name in RegisteredApplications
+        SyncUrl = 'chrome://settings/syncSetup'
         Paths = @("$pf\Google\Chrome\Application\chrome.exe",
                   "$pf86\Google\Chrome\Application\chrome.exe",
                   "$lad\Google\Chrome\Application\chrome.exe")
         UserData = "$lad\Google\Chrome\User Data"
-        BarName = 'Bookmarks bar'
+        # Names of the three top-level bookmark folders (bar, other, mobile).
+        RootNames = @('Bookmarks bar', 'Other bookmarks', 'Mobile bookmarks')
     }
     '2' = @{
         Name = 'Mozilla Firefox'; Exe = 'firefox.exe'; Process = 'firefox'
-        RegisteredApp = 'Mozilla.Firefox'
+        StartName = 'Firefox'
+        RegisteredAppPattern = '^Firefox-'          # e.g. Firefox-308046B0AF4A39CB (varies by install)
+        SyncUrl = 'about:preferences#sync'
         Paths = @("$pf\Mozilla Firefox\firefox.exe",
                   "$pf86\Mozilla Firefox\firefox.exe")
         UserData = $null
     }
     '3' = @{
         Name = 'Microsoft Edge'; Exe = 'msedge.exe'; Process = 'msedge'
-        RegisteredApp = 'Microsoft.MicrosoftEdge_8wekyb3d8bbwe!MicrosoftEdge'
+        StartName = 'Microsoft Edge'
+        RegisteredAppPattern = '^Microsoft Edge$'
+        SyncUrl = $null                             # Edge signs in with the Windows account
         Paths = @("$pf\Microsoft\Edge\Application\msedge.exe",
                   "$pf86\Microsoft\Edge\Application\msedge.exe",
                   "$lad\Microsoft\Edge\Application\msedge.exe")
         UserData = "$lad\Microsoft\Edge\User Data"
-        BarName = 'Favorites bar'
+        RootNames = @('Favorites bar', 'Other favorites', 'Mobile favorites')
     }
 }
 
@@ -184,64 +193,139 @@ function Get-BrowserPath {
     $Browser.Paths | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 
-# Start-menu entries are enumerated once and cached; the cache is refreshed
-# on a miss because freshly installed apps may not have appeared yet.
-$script:StartItems = $null
+# ---------------------------------------------------------------------------
+# TASKBAR PINS
+# Windows 11 does not let scripts pin apps directly. Instead, each step adds
+# its app to a list here, and the last step writes the list as a taskbar
+# layout and applies it with the 'Start Layout' policy for this user. Windows
+# applies it at the user's next sign-in.
+# ---------------------------------------------------------------------------
 
-function Get-StartMenuItems {
-    param([switch]$Refresh)
-    if ($Refresh -or -not $script:StartItems) {
-        $folder = (New-Object -ComObject Shell.Application).NameSpace(
-            'shell:::{4234d49b-0245-4df3-b780-3893943456e1}')
-        if (-not $folder) { throw 'Could not access the Start menu applications folder.' }
-        $script:StartItems = @($folder.Items())
-    }
-    $script:StartItems
+$script:TaskbarPins = [System.Collections.Generic.List[object]]::new()
+
+# File Explorer is always present and goes first, so it is the left-most pin.
+# Pins appear in the order they are added.
+$script:TaskbarPins.Add([PSCustomObject]@{
+    Name = 'File Explorer'; AppID = 'Microsoft.Windows.Explorer'; Kind = 'Id'; Value = 'Microsoft.Windows.Explorer'
+})
+
+function Find-StartMenuShortcut {
+    <# The Start-menu .lnk for an app name, for apps that have no app ID. #>
+    param([string]$Name)
+    $roots = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs",
+             "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+    Get-ChildItem -Path $roots -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.BaseName -eq $Name } |
+        Select-Object -First 1 -ExpandProperty FullName
 }
 
-function Pin-AppToTaskbar {
+function Add-TaskbarPin {
     param(
-        # One or more candidate names, in order of preference. An exact name
-        # match always wins over a partial one, so 'Outlook' does not pin
-        # 'Outlook (new)' by accident.
+        # Candidate Start-menu names, in order of preference. An exact name
+        # match always wins over a partial one.
         [Parameter(Mandatory)][string[]]$AppName,
+        # Optional filters on the app's ID, to pick the right app when names
+        # are ambiguous (e.g. new vs classic Outlook).
+        [string]$AppIdLike = '*',
+        [string]$AppIdNotLike,
         [int]$Retries = 3
     )
 
     $label = $AppName[0]
     try {
         for ($attempt = 1; $attempt -le $Retries; $attempt++) {
-            $items = Get-StartMenuItems -Refresh:($attempt -gt 1)
+            $apps = @(Get-StartApps | Where-Object {
+                $_.AppID -like $AppIdLike -and -not ($AppIdNotLike -and $_.AppID -like $AppIdNotLike)
+            })
             $match = $null
             foreach ($n in $AppName) {
-                $match = $items | Where-Object { $_.Name -eq $n } | Select-Object -First 1
+                $match = $apps | Where-Object { $_.Name -eq $n } | Select-Object -First 1
                 if ($match) { break }
             }
             if (-not $match) {
                 foreach ($n in $AppName) {
-                    $match = $items | Where-Object { $_.Name -like "*$n*" } | Select-Object -First 1
+                    $match = $apps | Where-Object { $_.Name -like "*$n*" } | Select-Object -First 1
                     if ($match) { break }
                 }
             }
 
             if ($match) {
-                $verb = $match.Verbs() | Where-Object { $_.Name -match 'Pin to tas&?kbar' } |
-                    Select-Object -First 1
-                if ($verb) {
-                    $verb.DoIt()
-                    Write-Status "Pinned '$($match.Name)' to the taskbar." Ok
-                    return
+                if ($script:TaskbarPins.AppID -contains $match.AppID) { return }
+                # Packaged apps ('...!App') are UWA pins. Desktop apps use their
+                # app ID, or their shortcut when the ID is only a file path.
+                $kind  = 'Id'
+                $value = $match.AppID
+                if ($match.AppID -like '*!*') { $kind = 'UWA' }
+                elseif ($match.AppID -like '*\*') {
+                    $lnk = Find-StartMenuShortcut -Name $match.Name
+                    if ($lnk) { $kind = 'Link'; $value = $lnk }
                 }
-                Write-Warning "'$($match.Name)' was found but offers no 'Pin to taskbar' action. Pin it manually."
+                $script:TaskbarPins.Add([PSCustomObject]@{
+                    Name = $match.Name; AppID = $match.AppID; Kind = $kind; Value = $value
+                })
+                Write-Status "'$($match.Name)' will be pinned to the taskbar." Ok
                 return
             }
             if ($attempt -lt $Retries) { Start-Sleep -Seconds 3 }
         }
-        Write-Warning "Could not find '$label' in the Start menu. Pin it manually if necessary."
+        Write-Warning "Could not find '$label' in the Start menu. Pin it manually after sign-in."
     }
     catch {
-        Write-Warning "Could not pin '${label}': $($_.Exception.Message)"
+        Write-Warning "Could not prepare the '$label' pin: $($_.Exception.Message)"
     }
+}
+
+function Set-TaskbarLayoutPolicy {
+    <# Writes the collected pins as a taskbar layout (replacing the default
+       pins) and points this user's 'Start Layout' policy at it. #>
+
+    # PinGeneration lets users unpin an app without it being re-pinned. Only
+    # Windows 11 builds with KB5060829 (24H2) / KB5060826 (23H2) or later
+    # support it, and on others the whole layout is ignored, so it is used
+    # only on 25H2 (build 26200) and later, which always include it.
+    $pinGen = ''
+    if ([Environment]::OSVersion.Version.Build -ge 26200) { $pinGen = ' PinGeneration="1"' }
+
+    $esc = { param($s) [System.Security.SecurityElement]::Escape($s) }
+    $pinXml = foreach ($p in $script:TaskbarPins) {
+        switch ($p.Kind) {
+            'UWA'  { "        <taskbar:UWA AppUserModelID=""$(& $esc $p.Value)""$pinGen />" }
+            'Id'   { "        <taskbar:DesktopApp DesktopApplicationID=""$(& $esc $p.Value)""$pinGen />" }
+            'Link' { "        <taskbar:DesktopApp DesktopApplicationLinkPath=""$(& $esc $p.Value)""$pinGen />" }
+        }
+    }
+    if (-not $pinXml) { $pinXml = '        <taskbar:DesktopApp DesktopApplicationLinkPath="#leaveempty" />' }
+
+    $xml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<LayoutModificationTemplate
+    xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification"
+    xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout"
+    xmlns:start="http://schemas.microsoft.com/Start/2014/StartLayout"
+    xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout"
+    Version="1">
+  <CustomTaskbarLayoutCollection PinListPlacement="Replace">
+    <defaultlayout:TaskbarLayout>
+      <taskbar:TaskbarPinList>
+$($pinXml -join "`r`n")
+      </taskbar:TaskbarPinList>
+    </defaultlayout:TaskbarLayout>
+  </CustomTaskbarLayoutCollection>
+</LayoutModificationTemplate>
+"@
+
+    $file = $Config.TaskbarLayoutFile
+    New-Item -Path (Split-Path $file -Parent) -ItemType Directory -Force | Out-Null
+    [IO.File]::WriteAllText($file, $xml, (New-Object Text.UTF8Encoding $false))
+
+    # The same values the 'Start Layout' Group Policy setting writes.
+    $key = 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Explorer'
+    if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+    Set-ItemProperty -Path $key -Name StartLayoutFile   -Value $file -Type ExpandString
+    Set-ItemProperty -Path $key -Name LockedStartLayout -Value 1     -Type DWord
+
+    Write-Status "Taskbar layout saved to $file with $($script:TaskbarPins.Count) app(s):" Ok
+    $script:TaskbarPins | ForEach-Object { Write-Host "    $($_.Name)" -ForegroundColor White }
 }
 
 function ConvertTo-ChromiumTime {
@@ -272,26 +356,27 @@ function Add-NuoBookmarksToChromium {
         [Parameter(Mandatory)][array]$Bookmarks
     )
 
+    # Close the browser first: it saves its bookmarks, its settings and which
+    # profile was used last when it closes, and would overwrite our changes.
+    Close-Browser -Browser $Browser
+
     $profileDir      = Get-ChromiumProfileDir $Browser
     $bookmarksFile   = Join-Path $profileDir 'Bookmarks'
     $preferencesFile = Join-Path $profileDir 'Preferences'
-
-    if (-not (Test-Path $bookmarksFile)) {
-        Write-Warning "$($Browser.Name) has no Bookmarks file yet. Launch it once and sign in, then re-run this step."
-        return
+    if (-not (Test-Path $profileDir)) {
+        throw "$($Browser.Name) has no profile yet ($profileDir). Open it once, then add the bookmarks manually."
     }
 
-    # The browser rewrites these files on exit, so it must be closed first.
-    if (Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue) {
-        Write-Status "$($Browser.Name) must close to add the NUO folder." Action
-        Pause-Script "Press Enter to close $($Browser.Name) and continue..."
-        Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue | Stop-Process -Force
-        Wait-Process -Name $Browser.Process -Timeout 15 -ErrorAction SilentlyContinue
+    $now = ConvertTo-ChromiumTime
+    if (Test-Path $bookmarksFile) {
+        $json = Get-Content $bookmarksFile -Raw | ConvertFrom-Json
     }
-
-    $json = Get-Content $bookmarksFile -Raw | ConvertFrom-Json
-    $bar  = $json.roots.bookmark_bar
-    $now  = ConvertTo-ChromiumTime
+    else {
+        # A new profile has no bookmarks file until something is bookmarked.
+        Write-Status "$($Browser.Name) has no bookmarks yet; creating its bookmarks file."
+        $json = New-ChromiumBookmarks -Browser $Browser -Now $now
+    }
+    $bar = $json.roots.bookmark_bar
     $nextId = 1 + [Math]::Max(
         (Get-ChromiumMaxBookmarkId $json.roots.bookmark_bar),
         [Math]::Max((Get-ChromiumMaxBookmarkId $json.roots.other),
@@ -324,20 +409,67 @@ function Add-NuoBookmarksToChromium {
 
     # The checksum is regenerated by the browser on next launch.
     $json.PSObject.Properties.Remove('checksum')
-    Copy-Item -Path $bookmarksFile -Destination "$bookmarksFile.nuo-backup" -Force
+    if (Test-Path $bookmarksFile) {
+        Copy-Item -Path $bookmarksFile -Destination "$bookmarksFile.nuo-backup" -Force
+    }
     Write-JsonNoBom -Path $bookmarksFile -Object $json
     Write-Status "$added NUO bookmark(s) added to $($Browser.Name)." Ok
 
-    # Show the bookmarks bar on all tabs.
+    # Bookmarks bar > Always show (the 'Show bookmarks bar' setting).
     if (Test-Path $preferencesFile) {
         $prefs = Get-Content $preferencesFile -Raw | ConvertFrom-Json
-        if (-not $prefs.bookmark_bar) {
-            $prefs | Add-Member -NotePropertyName bookmark_bar -NotePropertyValue ([PSCustomObject]@{}) -Force
-        }
-        $prefs.bookmark_bar | Add-Member -NotePropertyName show_on_all_tabs -NotePropertyValue $true -Force
-        Write-JsonNoBom -Path $preferencesFile -Object $prefs
-        Write-Status "$($Browser.Name) bookmarks bar enabled." Ok
     }
+    else {
+        $prefs = [PSCustomObject]@{}
+    }
+    if (-not $prefs.bookmark_bar) {
+        $prefs | Add-Member -NotePropertyName bookmark_bar -NotePropertyValue ([PSCustomObject]@{}) -Force
+    }
+    $prefs.bookmark_bar | Add-Member -NotePropertyName show_on_all_tabs -NotePropertyValue $true -Force
+    Write-JsonNoBom -Path $preferencesFile -Object $prefs
+    Write-Status "$($Browser.Name) bookmarks bar set to Always show." Ok
+}
+
+function Close-Browser {
+    <# Closes a browser the normal way, so it saves its files, and only forces
+       what is still running afterwards (for example background apps). #>
+    param([Parameter(Mandatory)][hashtable]$Browser)
+
+    if (-not (Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue)) { return }
+
+    Write-Status "$($Browser.Name) must close to add the NUO folder." Action
+    Pause-Script "Press Enter to close $($Browser.Name) and continue..."
+
+    # Each call closes one window, so repeat until none are left.
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline) {
+        $windows = @(Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.MainWindowHandle -ne 0 })
+        if (-not $windows) { break }
+        $windows | ForEach-Object { $null = $_.CloseMainWindow() }
+        Start-Sleep -Seconds 1
+    }
+    Wait-Process -Name $Browser.Process -Timeout 10 -ErrorAction SilentlyContinue
+    Get-Process -Name $Browser.Process -ErrorAction SilentlyContinue | Stop-Process -Force
+    Wait-Process -Name $Browser.Process -Timeout 10 -ErrorAction SilentlyContinue
+}
+
+function New-ChromiumBookmarks {
+    <# An empty bookmarks file for Chrome/Edge. The three top-level folders
+       have fixed IDs that are the same in every Chromium browser. #>
+    param([Parameter(Mandatory)][hashtable]$Browser, [Parameter(Mandatory)][string]$Now)
+    $keys  = 'bookmark_bar', 'other', 'synced'
+    $guids = '0bc5d13f-2cba-5d74-951f-3f233fe6c908',
+             '82b081ec-3dd3-529c-8475-ab6c344590dd',
+             '4cf2e351-0e85-532b-bb37-df045d8f8d0f'
+    $roots = [ordered]@{}
+    for ($i = 0; $i -lt 3; $i++) {
+        $roots[$keys[$i]] = [PSCustomObject]@{
+            children = @(); date_added = $Now; date_last_used = '0'; date_modified = '0'
+            guid = $guids[$i]; id = [string]($i + 1); name = $Browser.RootNames[$i]; type = 'folder'
+        }
+    }
+    [PSCustomObject]@{ roots = [PSCustomObject]$roots; version = 1 }
 }
 
 function Set-ZoomLinkPolicy {
@@ -388,10 +520,52 @@ function Set-ZoomLinkPolicy {
     }
 }
 
+function Set-FirefoxBookmarksToolbar {
+    <# Shows the Firefox bookmarks toolbar on every page ("Always show"), using
+       the DisplayBookmarksToolbar policy. It sets the starting state only, so
+       the user can still hide the toolbar later. Firefox reads it at start-up.
+       An existing value (for example from Group Policy) is left alone. #>
+    $key  = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
+    $name = 'DisplayBookmarksToolbar'
+    try {
+        $existing = (Get-ItemProperty -Path $key -Name $name -ErrorAction SilentlyContinue).$name
+        if ($null -ne $existing -and "$existing" -ne 'always') {
+            Write-Warning "$name is already set on this computer (likely by Group Policy or Intune); not changing it."
+            Write-Status 'Set it by hand: View > Toolbars > Bookmarks Toolbar > Always Show.' Action
+            return
+        }
+        if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+        Set-ItemProperty -Path $key -Name $name -Value 'always' -Type String
+        Write-Status 'Firefox bookmarks toolbar set to Always show (takes effect when Firefox restarts).' Ok
+    }
+    catch {
+        Write-Warning "Could not set the Firefox bookmarks toolbar policy: $($_.Exception.Message)"
+        Write-Status 'Set it by hand: View > Toolbars > Bookmarks Toolbar > Always Show.' Action
+    }
+}
+
+function Get-DefaultAppsUri {
+    <# The Settings link to a browser's own Default Apps page. Settings needs the
+       browser's name from RegisteredApplications: machine-wide installs use
+       registeredAppMachine, per-user installs registeredAppUser. #>
+    param([hashtable]$Browser)
+    $locations = @(
+        @{ Path = 'HKLM:\SOFTWARE\RegisteredApplications'; Param = 'registeredAppMachine' }
+        @{ Path = 'HKCU:\SOFTWARE\RegisteredApplications'; Param = 'registeredAppUser' }
+    )
+    foreach ($loc in $locations) {
+        $name = (Get-Item -Path $loc.Path -ErrorAction SilentlyContinue).Property |
+            Where-Object { $_ -match $Browser.RegisteredAppPattern } | Select-Object -First 1
+        if ($name) { return "ms-settings:defaultapps?$($loc.Param)=$([uri]::EscapeDataString($name))" }
+    }
+    Write-Warning "$($Browser.Name) is not registered with Windows; opening the general Default Apps page."
+    'ms-settings:defaultapps'
+}
+
 function Set-DefaultBrowser {
     param([hashtable]$Browser)
     Write-Host "`nOpening Default Apps for $($Browser.Name)..." -ForegroundColor Magenta
-    Start-Process "ms-settings:defaultapps?registeredAppUser=$($Browser.RegisteredApp)"
+    Start-Process (Get-DefaultAppsUri $Browser)
     Write-Host "`nACTION REQUIRED: Click 'Set default' for $($Browser.Name)." -ForegroundColor Yellow
     Pause-Script "Press Enter after clicking 'Set default' for $($Browser.Name)..."
 }
@@ -468,7 +642,12 @@ function Install-NaviGatorChatWebApp {
         }
     }
 
-    Pin-AppToTaskbar -AppName 'NaviGator Chat'
+    # Pick the app made by the chosen browser: Chrome web apps have IDs that
+    # start with 'Chrome._crx_'. Firefox cannot install it, so nothing to pin.
+    switch ($BrowserChoice) {
+        '1' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdLike 'Chrome._crx_*' }
+        '3' { Add-TaskbarPin -AppName 'NaviGator Chat' -AppIdNotLike 'Chrome._crx_*' }
+    }
 }
 
 function Test-WebexInstalled {
@@ -552,7 +731,7 @@ function Add-RemoteDesktopUser {
 }
 
 # ---------------------------------------------------------------------------
-# BANNER + STEP 1 – CLEAR THE TASKBAR
+# BANNER + BACKGROUND INSTALLS
 # ---------------------------------------------------------------------------
 
 Write-Host ('=' * 44) -ForegroundColor Cyan
@@ -563,7 +742,7 @@ Write-Host ('=' * 44) -ForegroundColor Cyan
 $copilotDownload = Start-CopilotDownload
 
 # Start the Webex install too; Software Center installs it in the background
-# and step 9 waits for it. A failure here is reported in step 9.
+# and step 8 waits for it. A failure here is reported in step 8.
 $webexInstall = $null
 $webexError   = $null
 try {
@@ -571,45 +750,11 @@ try {
 }
 catch { $webexError = $_.Exception.Message }
 
-Write-Step 1 'Clearing the Taskbar'
-
-$shellDir   = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Shell'
-$layoutPath = Join-Path $shellDir 'LayoutModification.xml'
-New-Item -Path $shellDir -ItemType Directory -Force | Out-Null
-
-@'
-<?xml version="1.0" encoding="utf-8"?>
-<LayoutModificationTemplate
-    xmlns="http://schemas.microsoft.com/Start/2014/LayoutModification"
-    xmlns:defaultlayout="http://schemas.microsoft.com/Start/2014/FullDefaultLayout"
-    xmlns:start="http://schemas.microsoft.com/Start/2014/StartLayout"
-    xmlns:taskbar="http://schemas.microsoft.com/Start/2014/TaskbarLayout"
-    Version="1">
-  <CustomTaskbarLayoutCollection PinListPlacement="Replace">
-    <defaultlayout:TaskbarLayout>
-      <taskbar:TaskbarPinList>
-      </taskbar:TaskbarPinList>
-    </defaultlayout:TaskbarLayout>
-  </CustomTaskbarLayoutCollection>
-</LayoutModificationTemplate>
-'@ | Set-Content -Path $layoutPath -Encoding UTF8 -Force
-Write-Status 'Taskbar layout cleared.' Ok
-
-# Restarting explorer relaunches it automatically; start it only if it didn't.
-Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
-$deadline = (Get-Date).AddSeconds(15)
-while (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
-    Start-Sleep -Milliseconds 500
-}
-if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-Start-Sleep -Seconds 2
-Write-Status 'Explorer restarted.' Ok
-
 # ---------------------------------------------------------------------------
-# STEP 2 – USER INFORMATION
+# STEP 1 – USER INFORMATION
 # ---------------------------------------------------------------------------
 
-Write-Step 2 'User Information'
+Write-Step 1 'User Information'
 
 $userGatorlink = [Environment]::UserName
 do { $techGatorlink = (Read-Host "Enter the TECH's Gatorlink username").Trim() } while (-not $techGatorlink)
@@ -621,20 +766,23 @@ Write-Status "Tech    : $techGatorlink"
 Write-Status "Tech ADM: $techAdmAccount"
 
 # ---------------------------------------------------------------------------
-# STEP 3 – PREFERRED BROWSER
+# STEP 2 – PREFERRED BROWSER
 # ---------------------------------------------------------------------------
 
-Write-Step 3 'Browser Setup'
+Write-Step 2 'Browser Setup'
 
 $browserChoice = Read-Choice "What is the user's preferred browser? (1=Google Chrome, 2=Firefox, 3=Edge)" $Browsers.Keys
 $browser       = $Browsers[$browserChoice]
 
 Set-DefaultBrowser -Browser $browser
 
-Write-Status "Pinning $($browser.Name) to the taskbar..."
-Pin-AppToTaskbar -AppName $browser.Name
+Add-TaskbarPin -AppName $browser.StartName
 
-if ($browserChoice -in '1', '2') {
+if ($browser.SyncUrl) {
+    # Open the browser on its sync sign-in page so the user can sign in.
+    $browserPath = Get-BrowserPath $browser
+    if ($browserPath) { Start-Process -FilePath $browserPath -ArgumentList $browser.SyncUrl }
+    else { Write-Warning "$($browser.Name) could not be found on this computer. Open it manually." }
     Write-Host "`nAsk the user to sign in to $($browser.Name) synchronization." -ForegroundColor Magenta
     Pause-Script 'Press Enter after browser synchronization is configured...'
 }
@@ -646,10 +794,10 @@ if (-not (Set-ZoomLinkPolicy -BrowserChoice $browserChoice)) {
 }
 
 # ---------------------------------------------------------------------------
-# STEP 4 – NUO BOOKMARKS
+# STEP 3 – NUO BOOKMARKS
 # ---------------------------------------------------------------------------
 
-Write-Step 4 'NUO Bookmarks'
+Write-Step 3 'NUO Bookmarks'
 
 if (Read-YesNo 'Would you like to add NUO bookmarks to the browser?') {
     if ($browser.UserData) {
@@ -683,6 +831,8 @@ if (Read-YesNo 'Would you like to add NUO bookmarks to the browser?') {
             $NuoBookmarks | ForEach-Object { Write-Host "  $($_.Name): $($_.Url)" -ForegroundColor White }
             Pause-Script "Press Enter after adding the $($browser.Name) bookmarks manually..."
         }
+
+        Set-FirefoxBookmarksToolbar
     }
 }
 else {
@@ -690,37 +840,40 @@ else {
 }
 
 # ---------------------------------------------------------------------------
-# STEP 5 – MICROSOFT 365 COPILOT
+# STEP 4 – MICROSOFT 365 COPILOT
 # ---------------------------------------------------------------------------
 
-Write-Step 5 'Microsoft 365 Copilot'
+Write-Step 4 'Microsoft 365 Copilot'
 Invoke-OptionalStep 'Microsoft 365 Copilot installation' {
     Install-Microsoft365Copilot -Download $copilotDownload
-    Pin-AppToTaskbar -AppName 'Microsoft 365 Copilot'
+    # The app ID filter skips the separate Windows 'Copilot' app.
+    Add-TaskbarPin -AppName 'Microsoft 365 Copilot', 'Copilot' -AppIdLike 'Microsoft.MicrosoftOfficeHub_*'
 }
 
 # ---------------------------------------------------------------------------
-# STEP 6 – NAVIGATOR CHAT
+# STEP 5 – NAVIGATOR CHAT
 # ---------------------------------------------------------------------------
 
-Write-Step 6 'NaviGator Chat'
+Write-Step 5 'NaviGator Chat'
 Invoke-OptionalStep 'NaviGator Chat installation' {
     Install-NaviGatorChatWebApp -Browser $browser -BrowserChoice $browserChoice
 }
 
 # ---------------------------------------------------------------------------
-# STEPS 7-10 – OFFICE / COLLABORATION APPS
+# STEPS 6-9 – OFFICE / COLLABORATION APPS
 # ---------------------------------------------------------------------------
 
-Write-Step 7 'Outlook Version'
+Write-Step 6 'Outlook Version'
 $outlookChoice = Read-Choice 'Does the user prefer Outlook (New) or Outlook (Classic)? (1=New, 2=Classic)' '1', '2'
-if ($outlookChoice -eq '1') { Pin-AppToTaskbar -AppName 'Outlook (new)' }
-else                        { Pin-AppToTaskbar -AppName 'Outlook (classic)', 'Outlook' }
+# New Outlook is a packaged app (ID starts 'Microsoft.OutlookForWindows_'),
+# listed as 'Outlook'; Classic is listed as 'Outlook (classic)'.
+if ($outlookChoice -eq '1') { Add-TaskbarPin -AppName 'Outlook (new)', 'Outlook' -AppIdLike 'Microsoft.OutlookForWindows_*' }
+else                        { Add-TaskbarPin -AppName 'Outlook (classic)', 'Outlook' -AppIdNotLike 'Microsoft.OutlookForWindows_*' }
 
-Write-Step 8 'Pinning OneNote and Teams'
-'OneNote', 'Microsoft Teams' | ForEach-Object { Pin-AppToTaskbar -AppName $_ }
+Write-Step 7 'OneNote and Teams'
+'OneNote', 'Microsoft Teams' | ForEach-Object { Add-TaskbarPin -AppName $_ }
 
-Write-Step 9 'Webex'
+Write-Step 8 'Webex'
 try {
     if ($webexError) { throw $webexError }
     if ($webexInstall) {
@@ -739,16 +892,16 @@ catch {
     try { Start-Process 'softwarecenter:Page=AvailableSoftware' } catch { }
     Pause-Script 'Press Enter after Webex has been installed...'
 }
-Pin-AppToTaskbar -AppName 'Webex' -Retries 5
+Add-TaskbarPin -AppName 'Webex' -Retries 5
 
-Write-Step 10 'Pinning Zoom Workplace'
-Pin-AppToTaskbar -AppName 'Zoom Workplace'
+Write-Step 9 'Zoom Workplace'
+Add-TaskbarPin -AppName 'Zoom Workplace'
 
 # ---------------------------------------------------------------------------
-# STEP 11 – DEVICE TYPE CONFIGURATION
+# STEP 10 – DEVICE TYPE CONFIGURATION
 # ---------------------------------------------------------------------------
 
-Write-Step 11 'Device Type Configuration'
+Write-Step 10 'Device Type Configuration'
 
 $deviceType = Read-Choice 'Is this a Desktop or Laptop? (1=Desktop, 2=Laptop)' '1', '2'
 
@@ -762,10 +915,9 @@ if ($deviceType -eq '1') {
     Write-Status 'Adding Remote Desktop users...'
     $userGatorlink, $techGatorlink, $techAdmAccount | ForEach-Object { Add-RemoteDesktopUser -Username $_ }
 
-    do { $rdpFilePath = (Read-Host 'Enter the full path for the RDP file').Trim('"', ' ') } while (-not $rdpFilePath)
-
-    $rdpDir = Split-Path $rdpFilePath -Parent
-    if ($rdpDir -and -not (Test-Path $rdpDir)) { New-Item -Path $rdpDir -ItemType Directory -Force | Out-Null }
+    # Save the connection to this computer on the user's desktop (follows
+    # OneDrive redirection, so it also syncs to the user's other devices).
+    $rdpFilePath = Join-Path ([Environment]::GetFolderPath('Desktop')) "Remote Desktop - $env:COMPUTERNAME.rdp"
 
     @"
 screen mode id:i:2
@@ -798,24 +950,40 @@ prompt for credentials:i:0
 negotiate security layer:i:1
 "@ | Set-Content -Path $rdpFilePath -Encoding ASCII
 
-    Write-Status "RDP file saved to $rdpFilePath" Ok
+    Write-Status "Remote Desktop shortcut saved to the desktop: $rdpFilePath" Ok
 }
 else {
-    Write-Status 'Pinning Cisco Secure Client...'
-    Pin-AppToTaskbar -AppName 'Cisco Secure Client'
+    Add-TaskbarPin -AppName 'Cisco Secure Client'
 
     do { $desktopName = (Read-Host "Enter the user's Warrington-managed desktop computer name").Trim() } while (-not $desktopName)
 
-    $rdpPath = Join-Path $env:TEMP 'NUO_RDP_Setup.rdp'
+    # Accept either 'NAME' or the full 'NAME.ad.ufl.edu'.
+    $desktopHost = $desktopName
+    if ($desktopHost -notlike '*.*') { $desktopHost = "$desktopHost.$($Config.DnsSuffix)" }
+
+    # Save the connection on the user's desktop (follows OneDrive redirection).
+    $userDesktop = [Environment]::GetFolderPath('Desktop')
+    $rdpPath     = Join-Path $userDesktop "Remote Desktop - $desktopName.rdp"
     @"
-full address:s:$desktopName.$($Config.DnsSuffix)
+full address:s:$desktopHost
 username:s:$($Config.DomainPrefix)\$userGatorlink
 prompt for credentials:i:1
 "@ | Set-Content -Path $rdpPath -Encoding ASCII
+    Write-Status "Remote Desktop shortcut saved to the desktop: $rdpPath" Ok
 
     Start-Process -FilePath mstsc.exe -ArgumentList "`"$rdpPath`""
     Write-Status 'Remote Desktop Connection launched.' Ok
     Pause-Script 'Press Enter after the Remote Desktop window opens...'
+}
+
+# ---------------------------------------------------------------------------
+# STEP 11 – TASKBAR PINS
+# ---------------------------------------------------------------------------
+
+Write-Step 11 'Taskbar Pins'
+Invoke-OptionalStep 'Applying the taskbar layout' {
+    Set-TaskbarLayoutPolicy
+    Write-Status 'The pins replace the current taskbar the next time the user signs in.'
 }
 
 # ---------------------------------------------------------------------------
@@ -841,4 +1009,10 @@ Write-Host ('=' * 44) -ForegroundColor Green
 Write-Host '   Device Deployment Complete!' -ForegroundColor Green
 Write-Host ('=' * 44) -ForegroundColor Green
 Write-Host ''
-Read-Host 'Deployment finished. Press Enter to close this window' | Out-Null
+Write-Status 'The user must sign out and back in for the taskbar pins to appear.' Action
+if (Read-YesNo 'Sign out now? Finish any open setup (such as face or fingerprint) first.') {
+    shutdown.exe /l
+}
+else {
+    Read-Host 'Deployment finished. Press Enter to close this window' | Out-Null
+}
