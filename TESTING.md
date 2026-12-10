@@ -30,14 +30,9 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] Run once from **PowerShell 7** as administrator; it starts without relaunching
 - [ ] Run once from a **non-administrator** window; it refuses to start with an administrator error
 - [ ] The **DMBTC Device Deployment Script** banner appears and no red errors are shown. Instructions to the tech show in cyan and are easy to read.
+- [ ] *User: &lt;test user&gt;* appears under the banner, and the script goes straight to **Step 1: Browser Setup** without asking for the tech's Gatorlink
 
-## Step 1: User information
-
-- [ ] The user Gatorlink shown is the signed-in test user
-- [ ] Pressing Enter with no input asks for the tech Gatorlink again
-- [ ] The Tech ADM line shows `adm-<tech Gatorlink>`
-
-## Step 2: Browser setup
+## Step 1: Browser setup
 
 - [ ] An invalid answer (for example `4`) asks again
 - [ ] **Chrome / Firefox:** Settings opens on the **chosen browser's own** Default Apps page, not the general list, and **Set default** works
@@ -54,7 +49,7 @@ Do at least these three runs so every browser and both device types are covered 
   - Firefox: `about:policies` shows **Handlers**
 - [ ] A ufl.zoom.us meeting link opens the Zoom app **without** the "Always allow" prompt
 
-## Step 3: NUO bookmarks
+## Step 2: NUO bookmarks
 
 **Chrome / Edge**
 - [ ] If the browser is open, the script asks before closing it, and it closes **without** a "Restore pages?" message on the next start
@@ -78,15 +73,15 @@ Do at least these three runs so every browser and both device types are covered 
 **Answering N**
 - [ ] *Skipping NUO bookmarks* appears and nothing changes
 
-## Step 4: Microsoft 365 Copilot
+## Step 3: Microsoft 365 Copilot
 
 - [ ] *Waiting for the ... download* appears only if the download is still running
 - [ ] *Microsoft 365 Copilot installation completed* appears, and the app is in the Start menu. If the app opens after installing, *Closed Microsoft 365 Copilot* appears and its window closes within about 10 seconds.
 - [ ] *'Copilot' will be pinned* (or *'Microsoft 365 Copilot'*) appears. This must be the Microsoft 365 app, not the Windows Copilot app.
 - [ ] `%TEMP%\M365CopilotInstall` was deleted afterwards
-- [ ] **Download failure test (optional, one run):** disconnect the network right after starting the script. Step 4 shows a warning and the script **continues** to step 5.
+- [ ] **Download failure test (optional, one run):** disconnect the network right after starting the script. Step 3 shows a warning and the script **continues** to step 4.
 
-## Step 5: NaviGator Chat
+## Step 4: NaviGator Chat
 
 - [ ] **Chrome:** *Google Chrome will install NaviGator Chat automatically* appears, Chrome opens, and **without any action by the tech**, *'NaviGator Chat ...' will be pinned* appears within about 3 minutes. `chrome://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu under **Chrome Apps**.
 - [ ] **Edge:** *Microsoft Edge will install NaviGator Chat automatically* appears, Edge opens, and **without any action by the tech**, *'NaviGator Chat' will be pinned* appears within about 3 minutes. `edge://policy` shows **WebAppInstallForceList**, and NaviGator Chat is in the Start menu. **If the pin warning appears,** write down the *Found, but not used* lines (if any) and whether `edge://apps` lists NaviGator Chat: ____
@@ -94,7 +89,7 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] **Firefox:** the site opens with steps to install it from the web apps button in the address bar. After installing, *'NaviGator Chat ...' will be pinned* appears, or a yellow warning to pin it by hand. Note which: ____ . Also note whether Firefox offered its own pin prompt: ____
 - [ ] **Firefox older than 143:** a warning says to update Firefox before installing
 
-## Steps 6–9: Office and meeting apps
+## Steps 5–8: Office and meeting apps
 
 - [ ] **Outlook (New):** *'Outlook' will be pinned* appears. After sign-in, the pinned icon opens **new** Outlook.
 - [ ] **Outlook (Classic):** *'Outlook (classic)' will be pinned* appears. After sign-in, the pinned icon opens **classic** Outlook.
@@ -106,11 +101,11 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] Zoom Workplace shows *will be pinned*
 - [ ] Any app that couldn't be found shows a yellow warning, and the script continues
 
-## Step 10: Device type
+## Step 9: Device type
 
 **Desktop**
 - [ ] *Remote Desktop enabled* appears. **Settings > System > Remote Desktop** shows it on.
-- [ ] All three accounts were added: user, tech, and `adm-<tech>` (**Computer Management > Local Users and Groups > Groups > Remote Desktop Users**)
+- [ ] Only the **user** was added; the tech's Gatorlink and `adm-` account were **not** (**Computer Management > Local Users and Groups > Groups > Remote Desktop Users**)
 - [ ] Running again shows *already in Remote Desktop Users*, not an error
 - [ ] No path is asked for. **Remote Desktop - &lt;this computer's name&gt;.rdp** appears on the user's desktop (including a OneDrive-synced desktop).
 - [ ] From another computer, the `.rdp` file connects to this device as the user. With OneDrive, it also appears on the user's other devices' desktops.
@@ -127,7 +122,7 @@ Do at least these three runs so every browser and both device types are covered 
 
 **Laptop docking** (asked after the Remote Desktop questions, whether or not the user has a desktop)
 - [ ] *Will the user connect this laptop to a docking monitor or docking station?* appears
-- [ ] **N:** the second question is not asked, *Leaving the lid-close setting unchanged* appears, and the script moves to Step 11
+- [ ] **N:** the second question is not asked, *Leaving the lid-close setting unchanged* appears, and the script moves to Step 10
 - [ ] **Y:** *Would the user like to keep the laptop closed while it is docked?* appears. **N:** *Leaving the lid-close setting unchanged* appears.
 - [ ] **Y, Y:** *Closing the lid while plugged in will now do nothing* appears. In **Control Panel > Hardware and Sound > Power Options > Choose what closing the lid does**, **When I close the lid / Plugged in** is **Do nothing**, and **On battery** is unchanged.
 - [ ] **Y, Y:** with the laptop docked and plugged in, closing the lid keeps it running on the external monitor
@@ -135,16 +130,16 @@ Do at least these three runs so every browser and both device types are covered 
 - [ ] If a warning says Group Policy controls the setting, note it: ____
 - [ ] **On a device without a lid** (desktop or virtual machine chosen as Laptop for testing): the success message appears, followed by a warning that Windows hides the lid setting on this device. Test the lid itself on a real laptop.
 
-## Step 11: Taskbar pins
+## Step 10: Taskbar pins
 
 - [ ] *Taskbar layout saved to ...\NUO\TaskbarLayout.xml* appears, listing every app from the earlier steps
 - [ ] `%LOCALAPPDATA%\NUO\TaskbarLayout.xml` exists
 - [ ] Registry key `HKCU\SOFTWARE\Policies\Microsoft\Windows\Explorer` has **StartLayoutFile** (the path above) and **LockedStartLayout** = 1
 
-## Step 12: Biometric sign-in (laptops only)
+## Step 11: Biometric sign-in (laptops only)
 
-- [ ] **Desktop:** Step 12 does not appear at all. After Step 11, *Device Deployment Complete!* appears, then *Signing out in 10 seconds*, and the user is signed out.
-- [ ] **Laptop, Y:** Settings opens at **Sign-in options**. At the end, the script waits with *Press Enter after face or fingerprint setup is finished to sign out*, then signs the user out.
+- [ ] **Desktop:** Step 11 does not appear at all. After Step 10, *Device Deployment Complete!* appears, then *Signing out in 10 seconds*, and the user is signed out.
+- [ ] **Laptop, Y:** Settings opens at **Sign-in options**. At the end, the script waits with *Press Enter after biometric authentication setup is finished to sign out*, then signs the user out.
 - [ ] **Laptop, N:** *Skipping biometric setup* appears. At the end, *Signing out in 10 seconds* appears and the user is signed out with no further prompt.
 
 ## Finish and sign-in
@@ -158,8 +153,8 @@ Do at least these three runs so every browser and both device types are covered 
 
 ## Error handling
 
-- [ ] Force an error in a required step: in a **test copy** of the script, add the line `throw 'Test error'` right after `Write-Step 1 'User Information'`, then run the copy. *SCRIPT FAILED* appears with *Test error*, and the window stays open until Enter.
-- [ ] Steps 3, 4, 5 and 11 show a warning and continue when they fail, instead of stopping the script
+- [ ] Force an error in a required step: in a **test copy** of the script, add the line `throw 'Test error'` right after `Write-Step 1 'Browser Setup'`, then run the copy. *SCRIPT FAILED* appears with *Test error*, and the window stays open until Enter.
+- [ ] Steps 2, 3, 4 and 10 show a warning and continue when they fail, instead of stopping the script
 
 ## Reset between runs
 
@@ -182,7 +177,7 @@ Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name WebAppInstall
 Remove-ItemProperty 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name StartLayoutFile, LockedStartLayout -ErrorAction SilentlyContinue
 Remove-Item "$env:LOCALAPPDATA\NUO\TaskbarLayout.xml" -ErrorAction SilentlyContinue
 
-# Remote Desktop (desktop runs): turn off and remove the test accounts
+# Remote Desktop (desktop runs): turn off and remove the test user (tech accounts only if an earlier version added them)
 Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 1
 Remove-LocalGroupMember -SID 'S-1-5-32-555' -Member 'UFAD\<user>', 'UFAD\<tech>', 'UFAD\adm-<tech>' -ErrorAction SilentlyContinue
 

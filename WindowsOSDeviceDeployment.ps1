@@ -4,8 +4,8 @@
     DMBTC Device Deployment Script
 
 .DESCRIPTION
-    Configures a Windows device: sets the taskbar pins, collects user info,
-    configures the preferred browser, adds NUO bookmarks (Chrome/Edge),
+    Configures a Windows device: sets the taskbar pins, configures the
+    preferred browser, adds NUO bookmarks (Chrome/Edge),
     installs Microsoft 365 Copilot, installs NaviGator Chat as a web app,
     installs Webex from Software Center, pins applications, configures Remote Desktop / laptop RDP access, and
     optionally opens biometric sign-in settings.
@@ -930,11 +930,15 @@ Write-Host ('=' * 44) -ForegroundColor Cyan
 Write-Host '   DMBTC Device Deployment Script' -ForegroundColor Cyan
 Write-Host ('=' * 44) -ForegroundColor Cyan
 
+# The script runs as the signed-in end user, so this is the user's Gatorlink.
+$userGatorlink = [Environment]::UserName
+Write-Status "User: $userGatorlink"
+
 # Download now; it finishes in the background during the interactive steps.
 $copilotDownload = Start-CopilotDownload
 
 # Start the Webex install too; Software Center installs it in the background
-# and step 8 waits for it. A failure here is reported in step 8.
+# and step 7 waits for it. A failure here is reported in step 7.
 $webexInstall = $null
 $webexError   = $null
 try {
@@ -943,25 +947,10 @@ try {
 catch { $webexError = $_.Exception.Message }
 
 # ---------------------------------------------------------------------------
-# STEP 1 – USER INFORMATION
+# STEP 1 – PREFERRED BROWSER
 # ---------------------------------------------------------------------------
 
-Write-Step 1 'User Information'
-
-$userGatorlink = [Environment]::UserName
-do { $techGatorlink = (Read-Host "Enter the TECH's Gatorlink username").Trim() } while (-not $techGatorlink)
-$techAdmAccount = "adm-$techGatorlink"
-
-Write-Host ''
-Write-Status "User    : $userGatorlink"
-Write-Status "Tech    : $techGatorlink"
-Write-Status "Tech ADM: $techAdmAccount"
-
-# ---------------------------------------------------------------------------
-# STEP 2 – PREFERRED BROWSER
-# ---------------------------------------------------------------------------
-
-Write-Step 2 'Browser Setup'
+Write-Step 1 'Browser Setup'
 
 $browserChoice = Read-Choice "What is the user's preferred browser? (1=Google Chrome, 2=Firefox, 3=Edge)" $Browsers.Keys
 $browser       = $Browsers[$browserChoice]
@@ -992,10 +981,10 @@ if (-not (Set-ZoomLinkPolicy -BrowserChoice $browserChoice)) {
 }
 
 # ---------------------------------------------------------------------------
-# STEP 3 – NUO BOOKMARKS
+# STEP 2 – NUO BOOKMARKS
 # ---------------------------------------------------------------------------
 
-Write-Step 3 'NUO Bookmarks'
+Write-Step 2 'NUO Bookmarks'
 
 if (Read-YesNo 'Would you like to add NUO bookmarks to the browser?') {
     if ($browser.UserData) {
@@ -1058,10 +1047,10 @@ else {
 }
 
 # ---------------------------------------------------------------------------
-# STEP 4 – MICROSOFT 365 COPILOT
+# STEP 3 – MICROSOFT 365 COPILOT
 # ---------------------------------------------------------------------------
 
-Write-Step 4 'Microsoft 365 Copilot'
+Write-Step 3 'Microsoft 365 Copilot'
 Invoke-OptionalStep 'Microsoft 365 Copilot installation' {
     Install-Microsoft365Copilot -Download $copilotDownload
     # The app ID filter skips the separate Windows 'Copilot' app.
@@ -1069,29 +1058,29 @@ Invoke-OptionalStep 'Microsoft 365 Copilot installation' {
 }
 
 # ---------------------------------------------------------------------------
-# STEP 5 – NAVIGATOR CHAT
+# STEP 4 – NAVIGATOR CHAT
 # ---------------------------------------------------------------------------
 
-Write-Step 5 'NaviGator Chat'
+Write-Step 4 'NaviGator Chat'
 Invoke-OptionalStep 'NaviGator Chat installation' {
     Install-NaviGatorChatWebApp -Browser $browser -BrowserChoice $browserChoice
 }
 
 # ---------------------------------------------------------------------------
-# STEPS 6-9 – OFFICE / COLLABORATION APPS
+# STEPS 5-8 – OFFICE / COLLABORATION APPS
 # ---------------------------------------------------------------------------
 
-Write-Step 6 'Outlook Version'
+Write-Step 5 'Outlook Version'
 $outlookChoice = Read-Choice 'Does the user prefer Outlook (New) or Outlook (Classic)? (1=New, 2=Classic)' '1', '2'
 # New Outlook is a packaged app (ID starts 'Microsoft.OutlookForWindows_'),
 # listed as 'Outlook'; Classic is listed as 'Outlook (classic)'.
 if ($outlookChoice -eq '1') { Add-TaskbarPin -AppName 'Outlook (new)', 'Outlook' -AppIdLike 'Microsoft.OutlookForWindows_*' }
 else                        { Add-TaskbarPin -AppName 'Outlook (classic)', 'Outlook' -AppIdNotLike 'Microsoft.OutlookForWindows_*' }
 
-Write-Step 7 'OneNote and Teams'
+Write-Step 6 'OneNote and Teams'
 'OneNote', 'Microsoft Teams' | ForEach-Object { Add-TaskbarPin -AppName $_ }
 
-Write-Step 8 'Webex'
+Write-Step 7 'Webex'
 try {
     if ($webexError) { throw $webexError }
     if ($webexInstall) {
@@ -1112,14 +1101,14 @@ catch {
 }
 Add-TaskbarPin -AppName 'Webex' -Retries 5
 
-Write-Step 9 'Zoom Workplace'
+Write-Step 8 'Zoom Workplace'
 Add-TaskbarPin -AppName 'Zoom Workplace'
 
 # ---------------------------------------------------------------------------
-# STEP 10 – DEVICE TYPE CONFIGURATION
+# STEP 9 – DEVICE TYPE CONFIGURATION
 # ---------------------------------------------------------------------------
 
-Write-Step 10 'Device Type Configuration'
+Write-Step 9 'Device Type Configuration'
 
 $deviceType = Read-Choice 'Is this a Desktop or Laptop? (1=Desktop, 2=Laptop)' '1', '2'
 
@@ -1130,8 +1119,8 @@ if ($deviceType -eq '1') {
     Enable-NetFirewallRule -Group '@FirewallAPI.dll,-28752'   # 'Remote Desktop', any OS language
     Write-Status 'Remote Desktop enabled.' Ok
 
-    Write-Status 'Adding Remote Desktop users...'
-    $userGatorlink, $techGatorlink, $techAdmAccount | ForEach-Object { Add-RemoteDesktopUser -Username $_ }
+    Write-Status 'Adding the user to Remote Desktop Users...'
+    Add-RemoteDesktopUser -Username $userGatorlink
 
     # Save the connection to this computer on the user's desktop (follows
     # OneDrive redirection, so it also syncs to the user's other devices).
@@ -1218,23 +1207,23 @@ prompt for credentials:i:1
 }
 
 # ---------------------------------------------------------------------------
-# STEP 11 – TASKBAR PINS
+# STEP 10 – TASKBAR PINS
 # ---------------------------------------------------------------------------
 
-Write-Step 11 'Taskbar Pins'
+Write-Step 10 'Taskbar Pins'
 Invoke-OptionalStep 'Applying the taskbar layout' {
     Set-TaskbarLayoutPolicy
     Write-Status 'The pins replace the current taskbar the next time the user signs in.'
 }
 
 # ---------------------------------------------------------------------------
-# STEP 12 – BIOMETRIC SIGN-IN (laptops only)
+# STEP 11 – BIOMETRIC SIGN-IN (laptops only)
 # ---------------------------------------------------------------------------
 
 # Laptops only: desktops skip this step entirely.
 $biometric = $false
 if ($deviceType -eq '2') {
-    Write-Step 12 'Biometric Sign-In'
+    Write-Step 11 'Biometric Sign-In'
 
     $biometric = Read-YesNo 'Would the user like facial or fingerprint recognition?'
     if ($biometric) {
@@ -1258,8 +1247,8 @@ Write-Host ''
 # The user is always signed out, so the taskbar pins appear at the next sign-in.
 Write-Status 'The user will now be signed out. The taskbar pins appear when they sign back in.' Action
 if ($biometric) {
-    # Give the user time to finish face or fingerprint setup first.
-    Pause-Script 'Press Enter after face or fingerprint setup is finished to sign out...'
+    # Give the user time to finish biometric authentication setup first.
+    Pause-Script 'Press Enter after biometric authentication setup is finished to sign out...'
 }
 else {
     Write-Status 'Signing out in 10 seconds...'
