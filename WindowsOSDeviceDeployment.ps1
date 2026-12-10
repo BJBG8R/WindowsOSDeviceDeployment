@@ -74,13 +74,13 @@ $Config = @{
 
 $NuoBookmarks = @(
     @{ Name = 'WCB IT Help';        Url = 'https://warrington.ufl.edu/faculty-and-staff/help-warrington/' }
-    @{ Name = 'GatorMail';          Url = 'https://mail.ufl.edu' }
+    @{ Name = 'GatorMail';          Url = 'https://www.mail.ufl.edu/' }
     @{ Name = 'Protect My Email';   Url = 'https://it.ufl.edu/security/learn-security/protect-my/email/' }
-    @{ Name = 'UFIT Alerts';        Url = 'https://alerts.it.ufl.edu' }
-    @{ Name = 'UFIT AI Services';   Url = 'https://ai.it.ufl.edu' }
-    @{ Name = 'Fast Path Solutions';Url = 'https://fastpath.ufl.edu' }
-    @{ Name = 'UF Data Guide';      Url = 'https://dataguide.research.ufl.edu' }
-    @{ Name = 'Mobile GatorOne';    Url = 'https://m.gatorone.ufl.edu' }
+    @{ Name = 'UFIT Alerts';        Url = 'https://ufl.teamdynamix.com/TDClient/33/IT-Portal/Dashboard?pd=dpVW-iy1OYM_' }
+    @{ Name = 'UFIT AI Services';   Url = 'https://it.ufl.edu/ai/' }
+    @{ Name = 'Fast Path Solutions';Url = 'https://it.ufl.edu/security/audiences/faculty--staff/fast-path-solutions/' }
+    @{ Name = 'UF Data Guide';      Url = 'https://it.ufl.edu/security/audiences/faculty--staff/uf-data-guide/' }
+    @{ Name = 'Mobile GatorOne';    Url = 'https://businessservices.ufl.edu/services/gator-1-card/mobile-gator-one/' }
 )
 
 $pf   = $env:ProgramFiles
