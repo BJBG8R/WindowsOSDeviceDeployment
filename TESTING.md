@@ -25,6 +25,8 @@ Do at least these three runs so every browser and both device types are covered 
 ## Starting the script
 
 - [ ] **Launcher:** double-click **Run DMBTC Deployment.cmd** on the share (test once through `T:\` and once through `\\ad.ufl.edu\...`). Click **Yes** at the administrator prompt; the script starts in a new window without a security prompt. It runs as the **signed-in user**, not the tech's account.
+- [ ] **Exe:** double-click **DMBTC Device Deployment.exe** on the share. Click **Yes** at the administrator prompt; the script runs in the exe's window as the **signed-in user**. Note any SmartScreen or antivirus warning: ____
+- [ ] **Exe:** the exe was rebuilt (`Build-Exe.ps1`) after the last script change: its file date is newer than the script's
 - [ ] **Launcher, prompt cancelled:** clicking **No** shows *Could not start the deployment script* and waits for Enter
 - [ ] Open **Windows PowerShell 5.1** as administrator, run the script by its full network path, and confirm it shows *Relaunching in PowerShell 7...* and continues in the same window
 - [ ] Run once from **PowerShell 7** as administrator; it starts without relaunching
