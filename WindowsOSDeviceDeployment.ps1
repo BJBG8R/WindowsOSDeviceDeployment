@@ -73,9 +73,9 @@ $Config = @{
 }
 
 $NuoBookmarks = @(
-    @{ Name = 'WCB IT Help';        Url = 'https://wcb.it.ufl.edu' }
+    @{ Name = 'WCB IT Help';        Url = 'https://warrington.ufl.edu/faculty-and-staff/help-warrington/' }
     @{ Name = 'GatorMail';          Url = 'https://mail.ufl.edu' }
-    @{ Name = 'Protect My Email';   Url = 'https://protectmyemail.ufl.edu' }
+    @{ Name = 'Protect My Email';   Url = 'https://it.ufl.edu/security/learn-security/protect-my/email/' }
     @{ Name = 'UFIT Alerts';        Url = 'https://alerts.it.ufl.edu' }
     @{ Name = 'UFIT AI Services';   Url = 'https://ai.it.ufl.edu' }
     @{ Name = 'Fast Path Solutions';Url = 'https://fastpath.ufl.edu' }
